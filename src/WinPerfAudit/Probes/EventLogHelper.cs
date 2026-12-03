@@ -32,7 +32,7 @@ internal static class EventLogHelper
         }
 
         string? error = null;
-        bool incomplete = false;
+        int dropped = 0;
 
         try
         {
@@ -50,7 +50,6 @@ internal static class EventLogHelper
                     if (err is WevtApi.ERROR_NO_MORE_ITEMS)
                         break;
 
-                    incomplete = results.Count > 0;
                     error = $"EvtNext('{channel}') failed (Win32 {err})";
                     break;
                 }
@@ -62,16 +61,26 @@ internal static class EventLogHelper
                 {
                     try
                     {
-                        if (results.Count < maxEvents)
+                        if (results.Count >= maxEvents)
+                            continue;
+
+                        var xml = RenderXml(handles[i]);
+                        if (string.IsNullOrEmpty(xml))
                         {
-                            var xml = RenderXml(handles[i]);
-                            if (!string.IsNullOrEmpty(xml))
-                            {
-                                var parsed = ParseBasic(xml);
-                                if (parsed is not null)
-                                    results.Add(parsed);
-                            }
+                            dropped++;
+                            error ??= $"EvtRender('{channel}') failed for one or more matching events";
+                            continue;
                         }
+
+                        var parsed = ParseBasic(xml);
+                        if (parsed is null)
+                        {
+                            dropped++;
+                            error ??= $"Failed to parse one or more matching events from '{channel}'";
+                            continue;
+                        }
+
+                        results.Add(parsed);
                     }
                     finally
                     {
@@ -85,7 +94,9 @@ internal static class EventLogHelper
             WevtApi.EvtClose(hQuery);
         }
 
-        bool succeeded = error is null || incomplete;
+        bool failed = results.Count == 0 && (dropped > 0 || error is not null);
+        bool incomplete = dropped > 0 || (error is not null && results.Count > 0);
+        bool succeeded = !failed && (error is null || incomplete);
         return new QueryResult(results, succeeded, incomplete, error);
     }
 

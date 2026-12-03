@@ -20,7 +20,7 @@ public static class ConsoleRenderer
         output.WriteLine(C("1", "Key Idle Telemetry:"));
         output.WriteLine($"  CPU Total / Kernel : {s.PerfCounters.ProcessorTimePercent.Avg,6:F2}% / {s.PerfCounters.PrivilegedTimePercent.Avg,6:F2}%  (DPC {s.PerfCounters.DpcTimePercent.Avg:F3}%, ISR {s.PerfCounters.InterruptTimePercent.Avg:F3}%)");
         output.WriteLine($"  Context Switches   : {s.PerfCounters.ContextSwitchesPerSec.Avg,10:N0} /s   | Page Faults: {s.PerfCounters.PageFaultsPerSec.Avg,10:N0} /s (Transition {s.PerfCounters.TransitionFaultsPerSec.Avg:N0} /s)");
-        output.WriteLine($"  Memory Commit      : {s.Memory.CommitUsedMiB / 1024.0,6:F2} / {s.Memory.CommitLimitMiB / 1024.0:F2} GiB ({s.Memory.CommitPercent:F1}%) | Avail RAM: {s.Memory.AvailablePhysicalMiB / 1024.0:F2} GiB | Pagefile: {(s.Memory.ActivePagefileSizeMiB > 0 ? $"{s.Memory.ActivePagefileSizeMiB / 1024.0:F2} GiB" : "NONE")}");
+        output.WriteLine($"  Memory Commit      : {MemoryDisplay.CommitHeadline(s.Memory)} | Avail RAM: {s.Memory.AvailablePhysicalMiB / 1024.0:F2} GiB | Pagefile: {MemoryDisplay.PagefileLabel(s.Memory)}");
         output.WriteLine($"  Driver Verifier    : {(s.DriverVerifier.IsActive ? C("1;31", $"ACTIVE (0x{s.DriverVerifier.LiveFlags:X8}, {s.DriverVerifier.VerifiedDrivers.Count} drivers)") : C("32", "Off"))}");
         output.WriteLine($"  ETW Sessions       : {s.Etw.TotalSessionCount} active | Combined Live Rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s");
         if (s.Storage.FileProbeIterations > 0)

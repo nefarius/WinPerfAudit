@@ -337,6 +337,74 @@ public sealed class RuleEngineTests
         Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-HINT");
     }
 
+    [Fact]
+    public void PartialBoostCoverage_DoesNotClaimBenignCppc()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            CpuBoost = new CpuBoostAuditData
+            {
+                ActiveProbeExecuted = true,
+                KernelProcessorPowerEvent37Count7Days = 4,
+                MinReportedIdlePerfLimitPercent = 23,
+                Classes =
+                [
+                    new EfficiencyClassBoostResult
+                    {
+                        Label = "P-Core",
+                        MeasurementAvailable = true,
+                        BoostVerified = true,
+                        LoadedPerfPercent = 150
+                    },
+                    new EfficiencyClassBoostResult
+                    {
+                        Label = "LP E-Core",
+                        MeasurementAvailable = false,
+                        BoostVerified = false
+                    }
+                ]
+            }
+        });
+
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-INFO");
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-001");
+        Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-HINT");
+    }
+
+    [Fact]
+    public void AvailableFailedBoost_ReportsThrottlingEvenIfAnotherClassIsUnavailable()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            CpuBoost = new CpuBoostAuditData
+            {
+                ActiveProbeExecuted = true,
+                KernelProcessorPowerEvent37Count7Days = 4,
+                Classes =
+                [
+                    new EfficiencyClassBoostResult
+                    {
+                        Label = "P-Core",
+                        MeasurementAvailable = true,
+                        BoostVerified = false,
+                        LoadedPerfPercent = 40,
+                        EstimatedLoadedMHz = 1000,
+                        NominalMHz = 2500
+                    },
+                    new EfficiencyClassBoostResult
+                    {
+                        Label = "LP E-Core",
+                        MeasurementAvailable = false,
+                        BoostVerified = false
+                    }
+                ]
+            }
+        });
+
+        Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-001");
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-INFO");
+    }
+
     [Theory]
     [InlineData(0, 1, 70.0, false)]
     [InlineData(0, 1, 90.0, true)]

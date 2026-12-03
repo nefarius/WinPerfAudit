@@ -188,11 +188,11 @@ internal static class MemoryProbe
             var doc = XDocument.Parse(xml);
             var ns = doc.Root?.Name.Namespace ?? XNamespace.None;
             var appName = doc.Descendants(ns + "Data").FirstOrDefault()?.Value ?? "Unknown app";
-            return $"{appName} crashed with STATUS_COMMITMENT_LIMIT (0xc00001ad)";
+            return $"{appName} crashed with STATUS_FATAL_MEMORY_EXHAUSTION (0xC00001AD)";
         }
         catch
         {
-            return "Application crash with 0xc00001ad";
+            return "Application crash with 0xC00001AD";
         }
     }
 }

@@ -31,9 +31,9 @@ public static class HtmlReportGenerator
         AppendKpi(sb, "Page Faults / sec", $"{s.PerfCounters.PageFaultsPerSec.Avg:N0}",
             $"Transition {s.PerfCounters.TransitionFaultsPerSec.Avg:N0}/s · Reads {s.PerfCounters.PageReadsPerSec.Avg:F1}/s",
             s.PerfCounters.PageFaultsPerSec.Avg >= 12000 ? "bad" : "ok");
-        AppendKpi(sb, "Memory Commit", $"{s.Memory.CommitPercent:F1}%",
-            $"{s.Memory.CommitUsedMiB / 1024.0:F2} / {s.Memory.CommitLimitMiB / 1024.0:F2} GiB · Avail {s.Memory.AvailablePhysicalMiB / 1024.0:F2} GiB",
-            s.Memory.CommitPercent >= 80 || (!s.Memory.AutomaticManagedPagefile && s.Memory.ActivePagefileSizeMiB < 1) ? "bad" : "ok");
+        AppendKpi(sb, "Memory Commit", s.Memory.SystemCommitAvailable ? $"{s.Memory.CommitPercent:F1}%" : "Unavailable",
+            $"{MemoryDisplay.CommitHeadline(s.Memory)} · Avail {s.Memory.AvailablePhysicalMiB / 1024.0:F2} GiB · Pagefile {MemoryDisplay.PagefileLabel(s.Memory)}",
+            MemoryDisplay.CommitKpiTone(s.Memory));
         AppendKpi(sb, "Driver Verifier", s.DriverVerifier.IsActive ? "ACTIVE" : "Off",
             s.DriverVerifier.IsActive ? $"0x{s.DriverVerifier.LiveFlags:X8} · {s.DriverVerifier.VerifiedDrivers.Count} drivers" : "No drivers verified",
             s.DriverVerifier.IsActive ? "bad" : "ok");
@@ -146,7 +146,14 @@ public static class HtmlReportGenerator
         {
             sb.AppendLine("<div class=\"card\"><h3>CPU Efficiency-Class Boost Verification</h3><table><thead><tr><th>Class</th><th class=\"num\">Cores</th><th class=\"num\">Idle Limit %</th><th class=\"num\">Loaded Perf %</th><th class=\"num\">Est. MHz</th><th>Status</th></tr></thead><tbody>");
             foreach (var c in s.CpuBoost.Classes)
-                sb.AppendLine($"<tr><td>{E(c.Label)}</td><td class=\"num\">{c.LogicalCoreCount}</td><td class=\"num\">{c.IdlePerfLimitPercent:F0}%</td><td class=\"num\">{c.LoadedPerfPercent:F1}%</td><td class=\"num\">{c.EstimatedLoadedMHz:F0}</td><td>{(c.BoostVerified ? "<span class=\"badge info\">Boost OK</span>" : "<span class=\"badge high\">Throttled</span>")}</td></tr>");
+            {
+                string status = !c.MeasurementAvailable
+                    ? "<span class=\"badge medium\">Unavailable</span>"
+                    : c.BoostVerified
+                        ? "<span class=\"badge info\">Boost OK</span>"
+                        : "<span class=\"badge high\">Throttled</span>";
+                sb.AppendLine($"<tr><td>{E(c.Label)}</td><td class=\"num\">{c.LogicalCoreCount}</td><td class=\"num\">{c.IdlePerfLimitPercent:F0}%</td><td class=\"num\">{c.LoadedPerfPercent:F1}%</td><td class=\"num\">{c.EstimatedLoadedMHz:F0}</td><td>{status}</td></tr>");
+            }
             sb.AppendLine("</tbody></table></div>");
         }
 

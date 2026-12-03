@@ -387,6 +387,7 @@ public static class RuleEngine
             return;
 
         var measuredClasses = boost.Classes.Where(c => c.MeasurementAvailable).ToList();
+        bool allClassesMeasured = boost.Classes.Count > 0 && measuredClasses.Count == boost.Classes.Count;
         if (boost.ActiveProbeExecuted && measuredClasses.Count > 0)
         {
             var throttled = measuredClasses.Where(c => !c.BoostVerified).ToList();
@@ -407,8 +408,10 @@ public static class RuleEngine
                         "Check OEM power/fan profile, USB-C charger wattage, and thermal paste/airflow."
                     ]
                 });
+                return;
             }
-            else if (boost.KernelProcessorPowerEvent37Count7Days > 0 || boost.MinReportedIdlePerfLimitPercent is < 50.0)
+
+            if (allClassesMeasured && (boost.KernelProcessorPowerEvent37Count7Days > 0 || boost.MinReportedIdlePerfLimitPercent is < 50.0))
             {
                 findings.Add(new AuditFinding
                 {
@@ -420,9 +423,11 @@ public static class RuleEngine
                     Evidence = measuredClasses.Select(c =>
                         $"{c.Label} (Core {c.TestedCoreIndex}): idle limit {c.IdlePerfLimitPercent:F0}% -> loaded {c.LoadedPerfPercent:F1}% (~{c.EstimatedLoadedMHz:F0} MHz)").ToList()
                 });
+                return;
             }
         }
-        else if (boost.KernelProcessorPowerEvent37Count7Days > 0)
+
+        if (boost.KernelProcessorPowerEvent37Count7Days > 0)
         {
             findings.Add(new AuditFinding
             {

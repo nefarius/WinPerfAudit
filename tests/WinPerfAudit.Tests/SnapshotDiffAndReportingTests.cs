@@ -111,4 +111,33 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.StartsWith("<!DOCTYPE html>", diffHtml);
         Assert.Contains("Resolved Findings", diffHtml);
     }
+
+    [Fact]
+    public void HtmlAndConsole_DoNotTreatUnavailableCommitAsMissingPagefile()
+    {
+        var snap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                SystemCommitAvailable = false,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 0
+            }
+        });
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+        Assert.Contains("Unavailable", html);
+        Assert.Contains("System-managed", html);
+        Assert.DoesNotContain("Pagefile NONE", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Unavailable", console);
+        Assert.Contains("Pagefile: System-managed", console);
+        Assert.DoesNotContain("Pagefile: NONE", console);
+    }
 }

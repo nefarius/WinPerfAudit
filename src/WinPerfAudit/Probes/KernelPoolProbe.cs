@@ -112,7 +112,10 @@ internal static class KernelPoolProbe
                 try
                 {
                     using var svc = services.OpenSubKey(svcName);
-                    using var instances = svc?.OpenSubKey("Instances");
+                    if (svc is null)
+                        continue;
+
+                    using var instances = svc.OpenSubKey(@"Parameters\Instances") ?? svc.OpenSubKey("Instances");
                     if (instances is null)
                         continue;
 

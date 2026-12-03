@@ -74,8 +74,16 @@ internal static class CpuBoostProbe
             PinMeasureResult? measured = null;
             Kernel32.SYSTEM_CPU_SET_INFORMATION_HEADER? used = null;
             string? lastError = null;
+            const int maxAttemptsPerClass = 4;
+            int attempts = 0;
             foreach (var candidate in grp)
             {
+                if (!IsInsideProcessAffinity(candidate))
+                    continue;
+                if (attempts >= maxAttemptsPerClass)
+                    break;
+
+                attempts++;
                 var attempt = MeasurePinnedCore(candidate.Id, candidate.Group, candidate.LogicalProcessorIndex);
                 if (attempt.Available)
                 {
@@ -257,12 +265,17 @@ internal static class CpuBoostProbe
                 if (Volatile.Read(ref pinState) != 1)
                     return new PinMeasureResult(false, 0, 0, $"Could not pin worker to CPU set {cpuSetId} (group {group} LP {lpIndex})");
 
+                // Discard the idle-to-load interval; only subsequent samples are loaded measurements.
+                if (Pdh.PdhCollectQueryData(hQuery) != Pdh.ERROR_SUCCESS)
+                    return new PinMeasureResult(false, idleLimit, 0, $"Could not arm loaded PDH baseline for {instance}");
+
                 double maxLoadedPerf = 0;
                 bool sawSample = false;
                 for (int i = 0; i < 6; i++)
                 {
                     Thread.Sleep(350);
-                    Pdh.PdhCollectQueryData(hQuery);
+                    if (Pdh.PdhCollectQueryData(hQuery) != Pdh.ERROR_SUCCESS)
+                        continue;
                     if (Pdh.PdhGetFormattedCounterValue(hPerf, Pdh.PDH_FMT_DOUBLE | Pdh.PDH_FMT_NOCAP100, out _, out var val) == Pdh.ERROR_SUCCESS
                         && Pdh.IsValidSample(in val))
                     {
@@ -287,6 +300,20 @@ internal static class CpuBoostProbe
         {
             Pdh.PdhCloseQuery(hQuery);
         }
+    }
+
+    private static bool IsInsideProcessAffinity(in Kernel32.SYSTEM_CPU_SET_INFORMATION_HEADER cpuSet)
+    {
+        if (!Kernel32.GetProcessAffinityMask(Kernel32.GetCurrentProcess(), out nuint processMask, out _)
+            || processMask == 0
+            || cpuSet.Group != 0
+            || cpuSet.LogicalProcessorIndex >= (byte)(nuint.Size * 8))
+        {
+            return true;
+        }
+
+        nuint bit = (nuint)1 << cpuSet.LogicalProcessorIndex;
+        return (processMask & bit) != 0;
     }
 
     private static double ReadNominalMHz()

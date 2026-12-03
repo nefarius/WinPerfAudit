@@ -126,20 +126,26 @@ internal static class Program
         var evaluated = RuleEngine.Evaluate(rawSnapshot);
         ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: !noColor);
 
-        string stamp = $"{sysInfo.MachineName}_{evaluated.CapturedUtc:yyyyMMdd_HHmmss}";
+        string stamp = $"{sysInfo.MachineName}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
         jsonPath ??= $"winperf-audit_{stamp}.json";
         if (!skipHtml && htmlPath is null)
             htmlPath = $"winperf-audit_{stamp}.html";
 
+        if (!skipHtml && htmlPath is not null && SamePath(jsonPath, htmlPath))
+        {
+            Console.Error.WriteLine("JSON and HTML output paths must be distinct.");
+            return 64;
+        }
+
         var json = JsonSerializer.Serialize(evaluated, AuditJsonContext.Default.AuditSnapshot);
-        File.WriteAllText(jsonPath, json);
+        WriteAllTextAtomic(jsonPath, json);
         Console.WriteLine();
         Console.WriteLine($"Saved JSON snapshot : {Path.GetFullPath(jsonPath)}");
 
         if (!skipHtml && htmlPath is not null)
         {
             var html = HtmlReportGenerator.GenerateAuditHtml(evaluated);
-            File.WriteAllText(htmlPath, html);
+            WriteAllTextAtomic(htmlPath, html);
             Console.WriteLine($"Saved HTML report   : {Path.GetFullPath(htmlPath)}");
         }
 
@@ -181,23 +187,36 @@ internal static class Program
             return 64;
         }
 
-        var before = JsonSerializer.Deserialize(File.ReadAllText(positional[0]), AuditJsonContext.Default.AuditSnapshot)
-            ?? throw new InvalidOperationException($"Failed to parse {positional[0]}");
-        var after = JsonSerializer.Deserialize(File.ReadAllText(positional[1]), AuditJsonContext.Default.AuditSnapshot)
-            ?? throw new InvalidOperationException($"Failed to parse {positional[1]}");
+        var before = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(File.ReadAllText(positional[0]), AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException($"Failed to parse {positional[0]}"));
+        var after = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(File.ReadAllText(positional[1]), AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException($"Failed to parse {positional[1]}"));
+
+        if (jsonPath is not null && (SamePath(jsonPath, positional[0]) || SamePath(jsonPath, positional[1])))
+        {
+            Console.Error.WriteLine("Diff JSON output path must not replace an input snapshot.");
+            return 64;
+        }
+        if (htmlPath is not null && (SamePath(htmlPath, positional[0]) || SamePath(htmlPath, positional[1])))
+        {
+            Console.Error.WriteLine("Diff HTML output path must not replace an input snapshot.");
+            return 64;
+        }
 
         var diff = SnapshotDiffer.Compare(before, after, Path.GetFileName(positional[0]), Path.GetFileName(positional[1]));
         ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: !noColor);
 
         if (jsonPath is not null)
         {
-            File.WriteAllText(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
+            WriteAllTextAtomic(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
             Console.WriteLine($"Saved JSON diff : {Path.GetFullPath(jsonPath)}");
         }
 
         if (htmlPath is not null)
         {
-            File.WriteAllText(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
+            WriteAllTextAtomic(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
             Console.WriteLine($"Saved HTML diff : {Path.GetFullPath(htmlPath)}");
         }
 
@@ -220,12 +239,42 @@ internal static class Program
                 htmlOut = args[++i];
         }
 
+        if (SamePath(htmlOut, input))
+        {
+            Console.Error.WriteLine("HTML output path must not replace the input snapshot.");
+            return 64;
+        }
+
         var snap = JsonSerializer.Deserialize(File.ReadAllText(input), AuditJsonContext.Default.AuditSnapshot)
             ?? throw new InvalidOperationException($"Failed to parse {input}");
         var reEvaluated = RuleEngine.Evaluate(snap);
-        File.WriteAllText(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
+        WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
         Console.WriteLine($"Rendered HTML report: {Path.GetFullPath(htmlOut)}");
         return 0;
+    }
+
+    private static bool SamePath(string left, string right)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static void WriteAllTextAtomic(string path, string contents)
+    {
+        string full = Path.GetFullPath(path);
+        string? directory = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(temp, contents);
+        File.Move(temp, full, overwrite: true);
     }
 
     [SupportedOSPlatform("windows")]

@@ -137,6 +137,13 @@ internal static partial class DriverVerifierProbe
         if (!Task.WaitAll([stdoutTask, stderrTask], 2000))
             throw new TimeoutException("verifier.exe output drain timed out.");
 
+        if (proc.ExitCode != 0)
+        {
+            string stderr = stderrTask.Result.Trim();
+            throw new InvalidOperationException(
+                $"verifier.exe exited with code {proc.ExitCode}" + (stderr.Length > 0 ? $": {stderr}" : "."));
+        }
+
         return stdoutTask.Result;
     }
 

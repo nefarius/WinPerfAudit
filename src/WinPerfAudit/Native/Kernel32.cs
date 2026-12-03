@@ -77,6 +77,16 @@ internal static partial class Kernel32
     [LibraryImport("kernel32.dll")]
     public static partial IntPtr GetCurrentThread();
 
+    [LibraryImport("kernel32.dll")]
+    public static partial IntPtr GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetProcessAffinityMask(
+        IntPtr hProcess,
+        out nuint lpProcessAffinityMask,
+        out nuint lpSystemAffinityMask);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetSystemCpuSetInformation(
