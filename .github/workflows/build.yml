@@ -1,0 +1,113 @@
+name: Build, Pack & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+
+jobs:
+  test-and-pack:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Compute package version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$ ]]; then
+              echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::Tag '${GITHUB_REF_NAME}' is not a valid vMAJOR.MINOR.PATCH version."
+              exit 1
+            fi
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run unit tests
+        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
+      - name: Pack .NET Tool (.nupkg)
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$ ]]; then
+            dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:Version="$PACKAGE_VERSION" -o artifacts/nupkg
+          else
+            dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -o artifacts/nupkg
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winperf-audit-nupkg
+          path: artifacts/nupkg/*.nupkg
+
+  publish-windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        rid: [ win-x64, win-arm64 ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Publish NativeAOT (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          $verArg = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v\d+\.\d+\.\d+([\.-][A-Za-z0-9]+)*$') {
+            $verArg = @("-p:Version=$($env:GITHUB_REF_NAME.Substring(1))")
+          }
+          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true @verArg -o artifacts/${{ matrix.rid }}
+          Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winperf-audit-${{ matrix.rid }}
+          path: artifacts/winperf-audit-${{ matrix.rid }}.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && needs.test-and-pack.outputs.version != ''
+    needs: [ test-and-pack, publish-windows ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Push .NET Tool to NuGet.org (if NUGET_API_KEY is configured)
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -n "$NUGET_API_KEY" ]; then
+            dotnet nuget push release-assets/*.nupkg \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          else
+            echo "NUGET_API_KEY secret not set; skipping NuGet publish."
+          fi
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-assets/* \
+              --title "WinPerfAudit ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

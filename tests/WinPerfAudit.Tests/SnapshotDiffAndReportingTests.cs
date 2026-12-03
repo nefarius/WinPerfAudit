@@ -1,0 +1,362 @@
+using System.Text.Json;
+using WinPerfAudit.Core.Analysis;
+using WinPerfAudit.Core.Models;
+using WinPerfAudit.Core.Reporting;
+using Xunit;
+
+namespace WinPerfAudit.Tests;
+
+public sealed class SnapshotDiffAndReportingTests
+{
+    [Fact]
+    public void SnapshotDiff_PreFixToPostFix_ShowsMassiveImprovementAndResolvedFindings()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot());
+        var after = RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot());
+
+        var diff = SnapshotDiffer.Compare(before, after, "pre-fix.json", "post-fix.json");
+
+        Assert.True(diff.HealthScoreDelta >= 80);
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == "DV-001");
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.Contains(diff.KeyMetrics, m => m.Name == "Idle Privileged (Kernel) CPU" && m.Direction == "Improved");
+        Assert.Contains(diff.KeyMetrics, m => m.Name == "Page Faults/sec" && m.Direction == "Improved");
+        Assert.Contains(diff.EtwChanges, e => e.SessionName == "intel.collector.lbr" && e.Status == "Removed");
+    }
+
+    [Fact]
+    public void SnapshotDiff_PostFixToPlaycastQa_FlagsNewEtwAndIoRegressions()
+    {
+        var baseline = RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot());
+        var qa = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+
+        var diff = SnapshotDiffer.Compare(baseline, qa, "baseline.json", "playcast-qa.json");
+
+        Assert.True(diff.HealthScoreDelta < 0);
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-RATE-PLAYCASTSLEEPMONITOR");
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
+        Assert.Contains(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor" && e.Status == "Added");
+    }
+
+    [Fact]
+    public void SnapshotDiff_SeverityIncrease_IsWorsenedNotPersisting()
+    {
+        var mild = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 4096,
+                CommitLimitMiB = 32768,
+                SystemCommitAvailable = true,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 16384,
+                OomEvent2004Count7Days = 1
+            }
+        });
+        var severe = RuleEngine.Evaluate(mild with
+        {
+            Memory = mild.Memory with { OomEvent2004Count7Days = 4 }
+        });
+
+        Assert.Contains(mild.Findings, f => f.Id == "MEM-003" && f.Severity == Severity.Medium);
+        Assert.Contains(severe.Findings, f => f.Id == "MEM-003" && f.Severity == Severity.High);
+
+        var diff = SnapshotDiffer.Compare(mild, severe, "mild.json", "severe.json");
+        Assert.Contains(diff.WorsenedFindings, f => f.Id == "MEM-003" && f.Severity == Severity.High);
+        Assert.DoesNotContain(diff.PersistingFindings, f => f.Id == "MEM-003");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-003");
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("Findings That Increased in Severity", html);
+        Assert.Contains("MEM-003", html);
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_RoundTripsCleanly()
+    {
+        var original = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var json = JsonSerializer.Serialize(original, AuditJsonContext.Default.AuditSnapshot);
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+
+        Assert.NotNull(restored);
+        Assert.Equal(original.HealthScore, restored!.HealthScore);
+        Assert.Equal(original.Findings.Count, restored.Findings.Count);
+        Assert.Equal("PlaycastSleepMonitor", restored.Etw.Sessions![0].Name);
+    }
+
+    [Fact]
+    public void HtmlReportGenerator_ProducesValidEscapedSingleFileHtml()
+    {
+        var snap = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot() with
+        {
+            System = new SystemInfoData { MachineName = "TEST<script>alert(1)</script>" }
+        });
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+
+        Assert.StartsWith("<!DOCTYPE html>", html);
+        Assert.DoesNotContain("TEST<script>alert(1)</script>", html);
+        Assert.Contains("TEST&lt;script&gt;alert(1)&lt;/script&gt;", html);
+        Assert.Contains("PlaycastSleepMonitor", html);
+        Assert.Contains("PlaycastService", html);
+
+        var diff = SnapshotDiffer.Compare(
+            RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot()),
+            RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot()));
+        var diffHtml = HtmlReportGenerator.GenerateDiffHtml(diff);
+
+        Assert.StartsWith("<!DOCTYPE html>", diffHtml);
+        Assert.Contains("Resolved Findings", diffHtml);
+    }
+
+    [Fact]
+    public void HtmlAndConsole_DoNotTreatUnavailableCommitAsMissingPagefile()
+    {
+        var snap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                SystemCommitAvailable = false,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 0
+            }
+        });
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+        Assert.Contains("Unavailable", html);
+        Assert.Contains("System-managed", html);
+        Assert.DoesNotContain("Pagefile NONE", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Unavailable", console);
+        Assert.Contains("Pagefile: System-managed", console);
+        Assert.DoesNotContain("Pagefile: NONE", console);
+    }
+
+    [Fact]
+    public void HtmlAndConsole_TreatLivePagefileSizeAsActiveEvenWithoutConfigKeys()
+    {
+        var snap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 4096,
+                CommitLimitMiB = 24576,
+                SystemCommitAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 10240
+            }
+        });
+
+        Assert.DoesNotContain(snap.Findings, f => f.Id == "MEM-001");
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+        Assert.Contains("Pagefile 10.00 GiB", html);
+        Assert.DoesNotContain("Pagefile Disabled", html);
+        Assert.DoesNotContain("Pagefile NONE", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Pagefile: 10.00 GiB", console);
+        Assert.DoesNotContain("Pagefile: Disabled", console);
+        Assert.DoesNotContain("Pagefile: NONE", console);
+    }
+
+    [Fact]
+    public void SnapshotDiff_DoesNotTreatFailedEtwEnumerationAsSessionsRemoved()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var after = RuleEngine.Evaluate(before with
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                TotalLiveRateKBPerSec = 0,
+                EnumerationSucceeded = false,
+                Sessions = []
+            }
+        });
+
+        var diff = SnapshotDiffer.Compare(before, after, "ok.json", "failed-etw.json");
+
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor");
+        Assert.DoesNotContain(diff.KeyMetrics, m => m.Name == "Active ETW Sessions");
+        Assert.DoesNotContain(diff.KeyMetrics, m => m.Name == "Total Live ETW Idle Rate");
+        Assert.DoesNotContain(diff.ResolvedFindings, f =>
+            f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
+            || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.Equal(0, diff.HealthScoreDelta);
+        Assert.True(before.HealthScore < after.HealthScore);
+        Assert.True(diff.HealthScoreBefore > before.HealthScore);
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("enumeration failed", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Comparable excl. ETW", html, StringComparison.Ordinal);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, writer, useColor: false);
+        Assert.Contains("ETW session comparison skipped", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_PreservesFailedEtwEnumerationFlag()
+    {
+        var original = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                EnumerationSucceeded = false
+            }
+        };
+
+        var json = JsonSerializer.Serialize(original, AuditJsonContext.Default.AuditSnapshot);
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+
+        Assert.NotNull(restored);
+        Assert.Equal(false, restored!.Etw.EnumerationSucceeded);
+    }
+
+    [Fact]
+    public void SnapshotDiff_OmittedEtwCoverage_IsNotTreatedAsSuccessfulEnumeration()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var omitted = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                Sessions = []
+            }
+        };
+        var json = JsonSerializer.Serialize(omitted, AuditJsonContext.Default.AuditSnapshot);
+        Assert.DoesNotContain("enumerationSucceeded", json, StringComparison.OrdinalIgnoreCase);
+
+        var after = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException("Failed to deserialize omitted-coverage snapshot."));
+        Assert.Null(after.Etw.EnumerationSucceeded);
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured.json", "omitted.json");
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.ResolvedFindings, f =>
+            f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
+            || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void SnapshotDiff_AssertedEtwSuccessWithOmittedSessions_IsIncomplete()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var asserted = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                EnumerationSucceeded = true
+            }
+        };
+        var json = JsonSerializer.Serialize(asserted, AuditJsonContext.Default.AuditSnapshot);
+        Assert.DoesNotContain("\"sessions\"", json, StringComparison.OrdinalIgnoreCase);
+
+        var after = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException("Failed to deserialize asserted-success snapshot."));
+        Assert.True(after.Etw.EnumerationSucceeded);
+        Assert.Null(after.Etw.Sessions);
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured.json", "asserted.json");
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void SnapshotDiff_DoesNotTreatMissingPagingCoverageAsResolvedPagefileFinding()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = false
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(after.Findings, f => f.Id == "MEM-001");
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured-paging.json", "unobserved-paging.json");
+        Assert.False(diff.PagingComparisonComplete);
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+        Assert.Equal(0, diff.HealthScoreDelta);
+        Assert.True(diff.HealthScoreBefore > before.HealthScore);
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("Paging comparison skipped", html, StringComparison.Ordinal);
+        Assert.Contains("Comparable excl. paging", html, StringComparison.Ordinal);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, writer, useColor: false);
+        Assert.Contains("Paging comparison skipped", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotDiff_DuplicateCaseInsensitiveSessionNames_KeepTheFirstAndDoNotThrow()
+    {
+        static AuditSnapshot Snap() => RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 2,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo { Name = "DupSession", BufferSizeKB = 64, LiveRateKBPerSec = 10 },
+                    new EtwSessionInfo { Name = "dupsession", BufferSizeKB = 64, LiveRateKBPerSec = 800 }
+                ]
+            }
+        });
+
+        var diff = SnapshotDiffer.Compare(Snap(), Snap(), "a.json", "b.json");
+        Assert.True(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.SessionName.Equals("DupSession", StringComparison.OrdinalIgnoreCase));
+    }
+}
