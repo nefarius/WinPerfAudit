@@ -473,6 +473,60 @@ public sealed class RuleEngineTests
         var diff = SnapshotDiffer.Compare(first, second);
         Assert.Contains(diff.ResolvedFindings, f => f.Id == firstId);
         Assert.Contains(diff.IntroducedFindings, f => f.Id == secondId);
+
+        var dashed = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session(prefix + "-ONE")]
+            }
+        });
+        string dashedId = Assert.Single(dashed.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        Assert.NotEqual(firstId, dashedId);
+    }
+
+    [Fact]
+    public void SanitizeId_CaseOnlyDifference_IsNotReportedAsReplacement()
+    {
+        static EtwSessionInfo Session(string name) => new()
+        {
+            Name = name,
+            LoggerId = 1,
+            BufferSizeKB = 64,
+            LiveRateKBPerSec = 2000,
+            LogFileMode = 0x100
+        };
+
+        const string name = "ABCDEFGHIJKLMNOPQRSTUVWX_One";
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session(name)]
+            }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session(name.ToUpperInvariant())]
+            }
+        });
+
+        string beforeId = Assert.Single(before.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string afterId = Assert.Single(after.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        Assert.Equal(beforeId, afterId);
+
+        var diff = SnapshotDiffer.Compare(before, after);
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == beforeId);
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == afterId);
+        Assert.Contains(diff.PersistingFindings, f => f.Id == beforeId);
     }
 
     [Fact]

@@ -503,7 +503,7 @@ public static class RuleEngine
             return s;
 
         uint hash = 2166136261;
-        foreach (char c in raw)
+        foreach (char c in raw.ToUpperInvariant())
         {
             hash ^= c;
             hash *= 16777619;
