@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.Json;
 using WinPerfAudit.Core.Analysis;
@@ -28,17 +29,30 @@ internal static class Program
 
         // Allow running `winperf-audit --duration 5` without explicit `audit` subcommand
         if (cmd.StartsWith('-'))
-            return RunAudit(args);
+            return RunAuditEntry(args);
 
         return cmd switch
         {
-            "audit" => RunAudit(args[1..]),
+            "audit" => RunAuditEntry(args[1..]),
             "diff" => RunDiff(args[1..]),
             "render" => RunRender(args[1..]),
             _ => UnknownCommand(args[0])
         };
     }
 
+    private static int RunAuditEntry(string[] args)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("The 'audit' command collects live Windows telemetry and must run on Windows.");
+            Console.Error.WriteLine("Cross-platform commands available here: 'winperf-audit diff' and 'winperf-audit render'.");
+            return 64;
+        }
+
+        return RunAudit(args);
+    }
+
+    [SupportedOSPlatform("windows")]
     private static int RunAudit(string[] args)
     {
         int duration = 5;
@@ -214,6 +228,7 @@ internal static class Program
         return 0;
     }
 
+    [SupportedOSPlatform("windows")]
     private static bool CheckElevated()
     {
         try

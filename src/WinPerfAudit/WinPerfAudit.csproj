@@ -1,10 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>winperf-audit</AssemblyName>
     <RootNamespace>WinPerfAudit</RootNamespace>
-    <PublishAot>true</PublishAot>
+    <RollForward>Major</RollForward>
+
+    <!-- .NET Tool packaging -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>winperf-audit</ToolCommandName>
+    <PackageId>WinPerfAudit</PackageId>
+    <Title>WinPerfAudit</Title>
+    <Description>Deterministic, zero-LLM Windows performance and idle-overhead triage CLI (Driver Verifier, runaway ETW sessions, pagefile/OOM history, idle CPU/IO-other processes, hybrid CPU boost verification, and standalone HTML/JSON diff reports).</Description>
+    <PackageTags>windows;performance;etw;driver-verifier;diagnostics;audit;triage;dotnet-tool</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/nefarius/WinPerfAudit</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/nefarius/WinPerfAudit</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <!-- AOT readiness enforced on every build; enable NativeAOT via -p:PublishAot=true for standalone .exe releases -->
+    <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
+    <IsAotCompatible>true</IsAotCompatible>
     <InvariantGlobalization>true</InvariantGlobalization>
     <OptimizationPreference>Size</OptimizationPreference>
     <StripSymbols>true</StripSymbols>
@@ -13,6 +30,10 @@
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\WinPerfAudit.Core\WinPerfAudit.Core.csproj" />

@@ -1,9 +1,11 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Models;
 using WinPerfAudit.Native;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static class SystemInfoProbe
 {
     public static SystemInfoData Collect(List<string> warnings)

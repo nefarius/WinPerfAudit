@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Xml.Linq;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Models;
@@ -7,6 +8,7 @@ using WinPerfAudit.Native;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static class MemoryProbe
 {
     public static MemoryData Collect(List<string> warnings)

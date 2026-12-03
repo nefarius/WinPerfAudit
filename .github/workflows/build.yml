@@ -1,4 +1,4 @@
-name: Build & Publish NativeAOT
+name: Build, Pack & Release
 
 on:
   push:
@@ -7,14 +7,35 @@ on:
   pull_request:
 
 jobs:
-  test:
+  test-and-pack:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
+      - name: Compute package version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" == v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run unit tests
+        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
+      - name: Pack .NET Tool (.nupkg)
+        run: |
+          if [ -n "${{ steps.ver.outputs.version }}" ]; then
+            dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:Version=${{ steps.ver.outputs.version }} -o artifacts/nupkg
+          else
+            dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -o artifacts/nupkg
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winperf-audit-nupkg
+          path: artifacts/nupkg/*.nupkg
 
   publish-windows:
     runs-on: windows-latest
@@ -27,8 +48,49 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Publish NativeAOT (${{ matrix.rid }})
-        run: dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -o artifacts/${{ matrix.rid }}
+        shell: pwsh
+        run: |
+          $verArg = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME.StartsWith('v')) {
+            $verArg = @("-p:Version=$($env:GITHUB_REF_NAME.Substring(1))")
+          }
+          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true @verArg -o artifacts/${{ matrix.rid }}
+          Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: winperf-audit-${{ matrix.rid }}
-          path: artifacts/${{ matrix.rid }}/winperf-audit.exe
+          path: artifacts/winperf-audit-${{ matrix.rid }}.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ test-and-pack, publish-windows ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "WinPerfAudit ${GITHUB_REF_NAME}" \
+            --generate-notes
+      - name: Publish .NET Tool to NuGet.org
+        if: ${{ secrets.NUGET_API_KEY != '' }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Push NuGet package
+        if: ${{ secrets.NUGET_API_KEY != '' }}
+        run: |
+          dotnet nuget push release-assets/*.nupkg \
+            --api-key "${{ secrets.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate

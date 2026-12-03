@@ -1,10 +1,12 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Models;
 using WinPerfAudit.Native;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static class CpuBoostProbe
 {
     public static unsafe CpuBoostAuditData Collect(bool runActiveBoostTest, List<string> warnings)

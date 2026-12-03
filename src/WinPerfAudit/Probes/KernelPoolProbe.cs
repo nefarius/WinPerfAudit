@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
@@ -7,6 +8,7 @@ using WinPerfAudit.Native;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static class KernelPoolProbe
 {
     public static unsafe KernelPoolData Collect(List<string> warnings)

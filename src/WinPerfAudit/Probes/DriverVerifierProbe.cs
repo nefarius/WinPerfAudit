@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
@@ -7,6 +8,7 @@ using WinPerfAudit.Core.Models;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static partial class DriverVerifierProbe
 {
     public static DriverVerifierData Collect(bool isElevated, List<string> warnings)
