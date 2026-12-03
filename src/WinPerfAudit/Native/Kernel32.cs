@@ -32,6 +32,14 @@ internal static partial class Kernel32
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESSOR_NUMBER
+    {
+        public ushort Group;
+        public byte Number;
+        public byte Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct SYSTEM_CPU_SET_INFORMATION_HEADER
     {
         public uint Size;
@@ -84,4 +92,15 @@ internal static partial class Kernel32
         IntPtr Thread,
         ref uint CpuSetIds,
         uint CpuSetIdCount);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetThreadSelectedCpuSets(
+        IntPtr Thread,
+        ref uint CpuSetIds,
+        uint CpuSetIdCount,
+        out uint ReturnCount);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial void GetCurrentProcessorNumberEx(out PROCESSOR_NUMBER ProcNumber);
 }

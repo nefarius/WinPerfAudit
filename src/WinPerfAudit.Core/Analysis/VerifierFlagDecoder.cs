@@ -18,14 +18,27 @@ public static class VerifierFlagDecoder
         (0x00000200u, "Force Pending I/O Requests", "Severe", "Forces asynchronous STATUS_PENDING completions and delays on I/O paths."),
         (0x00000400u, "IRP Logging", "High", "Logs IRP history in kernel memory for every verified device."),
         (0x00000800u, "Miscellaneous Checks", "Moderate", "Checks common driver bugs such as freeing active resources."),
+        (0x00002000u, "Invariant MDL Checking (Stack)", "Moderate", "Validates MDL invariants for the I/O stack (Windows 8+)."),
+        (0x00004000u, "Invariant MDL Checking (Driver)", "Moderate", "Validates MDL invariants for the driver (Windows 8+)."),
+        (0x00008000u, "Power Framework Delay Fuzzing", "Severe", "Injects artificial delays into PoFx / power transition callbacks."),
+        (0x00010000u, "Port/Miniport Interface Checking", "Moderate", "Validates port/miniport interface contracts (Windows 10+)."),
         (0x00020000u, "DDI Compliance Checking", "High", "Validates WDM/WDF DDI call contracts."),
-        (0x00080000u, "Systematic Low Resources Simulation", "Severe", "Systematically injects allocation failures into verified drivers."),
-        (0x00100000u, "DDI Compliance Checking (Extra)", "High", "Extended DDI state-machine verification."),
+        (0x00040000u, "Systematic Low Resources Simulation", "Severe", "Systematically injects allocation failures into verified drivers."),
+        (0x00080000u, "DDI Compliance Checking (Additional)", "High", "Extended DDI state-machine verification (deprecated on 19042+)."),
         (0x00200000u, "NDIS/WIFI Verification", "High", "Enforces NDIS/Wi-Fi driver contract checks on networking stack."),
         (0x00800000u, "Kernel Synchronization Delay Fuzzing", "Severe", "Injects random kernel thread/lock scheduling delays to expose race conditions."),
         (0x01000000u, "VM Switch Verification", "Moderate", "Verifies Hyper-V virtual switch filter drivers."),
-        (0x02000000u, "Power Framework Delay Fuzzing", "Severe", "Injects artificial delays into PoFx / power transition callbacks.")
+        (0x02000000u, "Code Integrity Checks", "Moderate", "Enforces additional code-integrity related driver checks (Windows 10+).")
     ];
+
+    public const uint SevereOverheadMask =
+        0x00000001u | // Special Pool
+        0x00000002u | // Force IRQL Checking
+        0x00000004u | // Low Resources Simulation
+        0x00000200u | // Force Pending I/O
+        0x00008000u | // Power Framework Delay Fuzzing
+        0x00040000u | // Systematic Low Resources Simulation
+        0x00800000u;  // Kernel Synchronization Delay Fuzzing
 
     public static IReadOnlyList<DecodedVerifierFlag> Decode(uint flags)
     {
@@ -42,17 +55,5 @@ public static class VerifierFlagDecoder
         return list;
     }
 
-    public static bool HasSevereOverheadFlags(uint flags)
-    {
-        const uint severeMask =
-            0x00000001u | // Special Pool
-            0x00000002u | // Force IRQL Checking
-            0x00000004u | // Low Resources Simulation
-            0x00000200u | // Force Pending I/O
-            0x00080000u | // Systematic Low Resources
-            0x00800000u | // Kernel Sync Delay Fuzzing
-            0x02000000u;  // Power Framework Delay Fuzzing
-
-        return (flags & severeMask) != 0;
-    }
+    public static bool HasSevereOverheadFlags(uint flags) => (flags & SevereOverheadMask) != 0;
 }

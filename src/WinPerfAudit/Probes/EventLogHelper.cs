@@ -1,14 +1,22 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Xml.Linq;
 using WinPerfAudit.Native;
 
 namespace WinPerfAudit.Probes;
 
+[SupportedOSPlatform("windows")]
 internal static class EventLogHelper
 {
     public sealed record RawEvent(DateTimeOffset TimestampUtc, int EventId, string ProviderName, string RawXml);
 
-    public static unsafe List<RawEvent> QueryRecent(string channel, string xpathQuery, int maxEvents = 50)
+    public sealed record QueryResult(
+        IReadOnlyList<RawEvent> Events,
+        bool Succeeded,
+        bool Incomplete,
+        string? Error);
+
+    public static unsafe QueryResult QueryRecent(string channel, string xpathQuery, int maxEvents = 50)
     {
         var results = new List<RawEvent>();
         var hQuery = WevtApi.EvtQuery(
@@ -18,7 +26,13 @@ internal static class EventLogHelper
             WevtApi.EvtQueryChannelPath | WevtApi.EvtQueryReverseDirection);
 
         if (hQuery == IntPtr.Zero)
-            return results;
+        {
+            int err = Marshal.GetLastPInvokeError();
+            return new QueryResult([], Succeeded: false, Incomplete: false, $"EvtQuery('{channel}') failed (Win32 {err})");
+        }
+
+        string? error = null;
+        bool incomplete = false;
 
         try
         {
@@ -27,7 +41,21 @@ internal static class EventLogHelper
 
             while (results.Count < maxEvents)
             {
-                if (!WevtApi.EvtNext(hQuery, batchSize, handles, 2000, 0, out uint returned) || returned == 0)
+                if (!WevtApi.EvtNext(hQuery, batchSize, handles, 2000, 0, out uint returned))
+                {
+                    int err = Marshal.GetLastPInvokeError();
+                    for (uint i = 0; i < returned; i++)
+                        WevtApi.EvtClose(handles[i]);
+
+                    if (err is WevtApi.ERROR_NO_MORE_ITEMS)
+                        break;
+
+                    incomplete = results.Count > 0;
+                    error = $"EvtNext('{channel}') failed (Win32 {err})";
+                    break;
+                }
+
+                if (returned == 0)
                     break;
 
                 for (int i = 0; i < returned; i++)
@@ -57,13 +85,15 @@ internal static class EventLogHelper
             WevtApi.EvtClose(hQuery);
         }
 
-        return results;
+        bool succeeded = error is null || incomplete;
+        return new QueryResult(results, succeeded, incomplete, error);
     }
 
     private static string? RenderXml(IntPtr hEvent)
     {
         WevtApi.EvtRender(IntPtr.Zero, hEvent, WevtApi.EvtRenderEventXml, 0, IntPtr.Zero, out uint needed, out _);
-        if (needed == 0 || Marshal.GetLastWin32Error() != WevtApi.ERROR_INSUFFICIENT_BUFFER)
+        int err = Marshal.GetLastPInvokeError();
+        if (needed == 0 || err != WevtApi.ERROR_INSUFFICIENT_BUFFER)
             return null;
 
         IntPtr buf = Marshal.AllocHGlobal((int)needed);

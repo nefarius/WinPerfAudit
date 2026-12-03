@@ -92,9 +92,7 @@ internal static partial class DriverVerifierProbe
         }
         else
         {
-            warnings.Add("Not elevated: live Driver Verifier status (verifier /query) skipped; relying on registry keys.");
-            isActive = regConfigured;
-            liveFlags = regFlags;
+            warnings.Add("Not elevated: live Driver Verifier status (verifier /query) skipped. Registry settings are reported as pending, not as confirmed kernel overhead.");
         }
 
         var mergedDrivers = liveDrivers.Count > 0 ? liveDrivers : regDrivers;
@@ -127,9 +125,19 @@ internal static partial class DriverVerifierProbe
         using var proc = Process.Start(psi);
         if (proc is null)
             return "";
-        var stdout = proc.StandardOutput.ReadToEnd();
-        proc.WaitForExit(5000);
-        return stdout;
+
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(5000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
+            throw new TimeoutException("verifier.exe did not exit within 5 seconds.");
+        }
+
+        if (!Task.WaitAll([stdoutTask, stderrTask], 2000))
+            throw new TimeoutException("verifier.exe output drain timed out.");
+
+        return stdoutTask.Result;
     }
 
     [GeneratedRegex(@"Verifier Flags:\s*0x([0-9A-Fa-f]+)", RegexOptions.IgnoreCase)]

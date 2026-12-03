@@ -105,6 +105,14 @@ public static class ConsoleRenderer
                 output.WriteLine($"  ✗ [{f.Severity}] {f.Id}: {f.Title}");
         }
 
+        if (diff.WorsenedFindings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1;31", $"Findings That Increased in Severity ({diff.WorsenedFindings.Count}):"));
+            foreach (var f in diff.WorsenedFindings)
+                output.WriteLine($"  ↑ [{f.Severity}] {f.Id}: {f.Title}");
+        }
+
         if (diff.EtwChanges.Count > 0)
         {
             output.WriteLine();

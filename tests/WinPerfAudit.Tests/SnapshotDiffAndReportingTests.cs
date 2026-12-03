@@ -39,6 +39,42 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
+    public void SnapshotDiff_SeverityIncrease_IsWorsenedNotPersisting()
+    {
+        var mild = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 4096,
+                CommitLimitMiB = 32768,
+                SystemCommitAvailable = true,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 16384,
+                OomEvent2004Count7Days = 1
+            }
+        });
+        var severe = RuleEngine.Evaluate(mild with
+        {
+            Memory = mild.Memory with { OomEvent2004Count7Days = 4 }
+        });
+
+        Assert.Contains(mild.Findings, f => f.Id == "MEM-003" && f.Severity == Severity.Medium);
+        Assert.Contains(severe.Findings, f => f.Id == "MEM-003" && f.Severity == Severity.High);
+
+        var diff = SnapshotDiffer.Compare(mild, severe, "mild.json", "severe.json");
+        Assert.Contains(diff.WorsenedFindings, f => f.Id == "MEM-003" && f.Severity == Severity.High);
+        Assert.DoesNotContain(diff.PersistingFindings, f => f.Id == "MEM-003");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-003");
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("Findings That Increased in Severity", html);
+        Assert.Contains("MEM-003", html);
+    }
+
+    [Fact]
     public void SourceGeneratedJson_RoundTripsCleanly()
     {
         var original = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());

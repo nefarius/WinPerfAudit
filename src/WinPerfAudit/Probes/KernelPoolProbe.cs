@@ -26,9 +26,11 @@ internal static class KernelPoolProbe
                 int status = NtDll.NtQuerySystemInformation(NtDll.SystemPoolTagInformation, buf, bufSize, out uint needed);
                 if (status == NtDll.STATUS_INFO_LENGTH_MISMATCH && needed > bufSize)
                 {
+                    uint newSize = needed + 65536;
+                    IntPtr bigger = Marshal.AllocHGlobal((int)newSize);
                     Marshal.FreeHGlobal(buf);
-                    bufSize = needed + 65536;
-                    buf = Marshal.AllocHGlobal((int)bufSize);
+                    buf = bigger;
+                    bufSize = newSize;
                     status = NtDll.NtQuerySystemInformation(NtDll.SystemPoolTagInformation, buf, bufSize, out _);
                 }
 

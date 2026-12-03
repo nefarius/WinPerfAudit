@@ -14,6 +14,7 @@ public sealed record SnapshotDiff
     public IReadOnlyList<EtwSessionDelta> EtwChanges { get; init; } = [];
     public IReadOnlyList<AuditFinding> ResolvedFindings { get; init; } = [];
     public IReadOnlyList<AuditFinding> IntroducedFindings { get; init; } = [];
+    public IReadOnlyList<AuditFinding> WorsenedFindings { get; init; } = [];
     public IReadOnlyList<AuditFinding> PersistingFindings { get; init; } = [];
 }
 

@@ -7,6 +7,13 @@ internal static partial class Pdh
     public const uint PDH_FMT_DOUBLE = 0x00000200;
     public const uint PDH_FMT_NOCAP100 = 0x00008000;
     public const uint ERROR_SUCCESS = 0;
+    public const uint PDH_CSTATUS_VALID_DATA = 0;
+    public const uint PDH_CSTATUS_NEW_DATA = 1;
+
+    public static bool IsValidSample(in PDH_FMT_COUNTERVALUE val) =>
+        (val.CStatus is PDH_CSTATUS_VALID_DATA or PDH_CSTATUS_NEW_DATA)
+        && !double.IsNaN(val.DoubleValue)
+        && !double.IsInfinity(val.DoubleValue);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct PDH_FMT_COUNTERVALUE

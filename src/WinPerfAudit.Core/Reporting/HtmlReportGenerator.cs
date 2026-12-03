@@ -199,6 +199,14 @@ public static class HtmlReportGenerator
             sb.AppendLine("</ul></div>");
         }
 
+        if (d.WorsenedFindings.Count > 0)
+        {
+            sb.AppendLine($"<div class=\"card sev-high\"><h3>Findings That Increased in Severity ({d.WorsenedFindings.Count})</h3><ul>");
+            foreach (var f in d.WorsenedFindings)
+                sb.AppendLine($"<li><strong>[{E(f.Severity.ToString())}] {E(f.Id)}</strong> — {E(f.Title)}: {E(f.Summary)}</li>");
+            sb.AppendLine("</ul></div>");
+        }
+
         if (d.EtwChanges.Count > 0)
         {
             sb.AppendLine("<div class=\"card\"><h3>Notable ETW Session Changes</h3><table><thead><tr><th>Session</th><th>Change</th><th class=\"num\">Before KB/s</th><th class=\"num\">After KB/s</th><th class=\"num\">After Total MB</th></tr></thead><tbody>");

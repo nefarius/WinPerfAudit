@@ -263,5 +263,88 @@ public sealed class RuleEngineTests
         Assert.Contains(decoded, f => f.Name == "Kernel Synchronization Delay Fuzzing");
         Assert.Contains(decoded, f => f.Name == "Power Framework Delay Fuzzing");
         Assert.Contains(decoded, f => f.Name == "Force Pending I/O Requests");
+        Assert.Contains(decoded, f => f.Name == "Code Integrity Checks");
+        Assert.DoesNotContain(decoded, f => f.Name == "Systematic Low Resources Simulation");
+    }
+
+    [Theory]
+    [InlineData(0x00000001u, "Special Pool")]
+    [InlineData(0x00000002u, "Force IRQL Checking")]
+    [InlineData(0x00008000u, "Power Framework Delay Fuzzing")]
+    [InlineData(0x00040000u, "Systematic Low Resources Simulation")]
+    [InlineData(0x00080000u, "DDI Compliance Checking (Additional)")]
+    [InlineData(0x00800000u, "Kernel Synchronization Delay Fuzzing")]
+    [InlineData(0x02000000u, "Code Integrity Checks")]
+    public void VerifierFlagDecoder_MapsSingleBits(uint mask, string name)
+    {
+        var decoded = VerifierFlagDecoder.Decode(mask);
+        Assert.Single(decoded);
+        Assert.Equal(name, decoded[0].Name);
+        Assert.Equal(mask, decoded[0].Mask);
+    }
+
+    [Theory]
+    [InlineData(0x00008000u, true)]
+    [InlineData(0x00040000u, true)]
+    [InlineData(0x00080000u, false)]
+    [InlineData(0x02000000u, false)]
+    public void VerifierFlagDecoder_SevereMask_MatchesMicrosoftBitAssignments(uint mask, bool severe)
+    {
+        Assert.Equal(severe, VerifierFlagDecoder.HasSevereOverheadFlags(mask));
+    }
+
+    [Fact]
+    public void RegistryOnlyVerifier_IsHighNotCritical()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            DriverVerifier = new DriverVerifierData
+            {
+                IsActive = false,
+                RegistryConfigured = true,
+                RegistryFlags = 0x03bbefbb,
+                DecodedFlags = VerifierFlagDecoder.Decode(0x03bbefbb)
+            }
+        });
+
+        Assert.Contains(evaluated.Findings, f => f.Id == "DV-001" && f.Severity == Severity.High);
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "DV-001" && f.Severity == Severity.Critical);
+        Assert.Contains(evaluated.Findings, f => f.Id == "DV-001" && f.Summary.Contains("not confirmed", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void UnavailableBoostMeasurement_DoesNotReportConfirmedThrottling()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            CpuBoost = new CpuBoostAuditData
+            {
+                ActiveProbeExecuted = true,
+                KernelProcessorPowerEvent37Count7Days = 4,
+                Classes =
+                [
+                    new EfficiencyClassBoostResult
+                    {
+                        Label = "P-Core",
+                        MeasurementAvailable = false,
+                        BoostVerified = false
+                    }
+                ]
+            }
+        });
+
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-001");
+        Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-HINT");
+    }
+
+    [Theory]
+    [InlineData(0, 1, 70.0, false)]
+    [InlineData(0, 1, 90.0, true)]
+    [InlineData(0, 3, 89.0, false)]
+    [InlineData(2, 3, 66.0, true)]
+    [InlineData(1, 3, 79.0, false)]
+    public void CpuBoostPolicy_DoesNotClearHomogeneousUnderclocking(int index, int count, double loaded, bool expected)
+    {
+        Assert.Equal(expected, CpuBoostPolicy.IsBoostVerified(loaded, index, count));
     }
 }

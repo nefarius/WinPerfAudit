@@ -83,9 +83,11 @@ public static class RuleEngine
             Title = dv.IsActive
                 ? "Driver Verifier is actively enabled in the kernel"
                 : "Driver Verifier is configured in the registry for next boot",
-            Summary = severeFlags
-                ? "High-overhead Driver Verifier flags (such as Force IRQL Checking, Special Pool, Delay Fuzzing, or Force Pending I/O) are active. This causes massive kernel CPU burn, continuous page-fault storms, and system-wide stutter."
-                : "Driver Verifier is enabled. Unless you are actively stress-testing a kernel driver, leaving it enabled adds persistent kernel and memory overhead.",
+            Summary = dv.IsActive
+                ? (severeFlags
+                    ? "High-overhead Driver Verifier flags (such as Force IRQL Checking, Special Pool, Delay Fuzzing, or Force Pending I/O) are active. This causes massive kernel CPU burn, continuous page-fault storms, and system-wide stutter."
+                    : "Driver Verifier is enabled. Unless you are actively stress-testing a kernel driver, leaving it enabled adds persistent kernel and memory overhead.")
+                : "Driver Verifier settings are present in the registry for the next boot. Live kernel overhead was not confirmed; re-run elevated after reboot to verify whether these flags are active.",
             Evidence = evidence,
             RemediationCommands =
             [
@@ -124,12 +126,16 @@ public static class RuleEngine
             });
         }
 
-        if (mem.CommitPercent >= 80.0 || (mem.AvailablePhysicalMiB > 0 && mem.AvailablePhysicalMiB < 1536.0))
+        bool highCommit = mem.SystemCommitAvailable && mem.CommitPercent >= 80.0;
+        bool lowPhysical = mem.AvailablePhysicalMiB > 0 && mem.AvailablePhysicalMiB < 1536.0;
+        if (highCommit || lowPhysical)
         {
             findings.Add(new AuditFinding
             {
                 Id = "MEM-002",
-                Severity = mem.CommitPercent >= 85.0 ? Severity.Critical : Severity.High,
+                Severity = (mem.SystemCommitAvailable && mem.CommitPercent >= 85.0) || (lowPhysical && mem.AvailablePhysicalMiB < 512.0)
+                    ? Severity.Critical
+                    : Severity.High,
                 Category = "Memory & Paging",
                 Title = $"High idle memory pressure ({mem.CommitPercent:F1}% commit used)",
                 Summary = "System commit or available physical memory has very little headroom at idle, increasing paging latency and OOM risk under normal workloads.",
@@ -380,9 +386,10 @@ public static class RuleEngine
         if (boost is null)
             return;
 
-        if (boost.ActiveProbeExecuted && boost.Classes.Count > 0)
+        var measuredClasses = boost.Classes.Where(c => c.MeasurementAvailable).ToList();
+        if (boost.ActiveProbeExecuted && measuredClasses.Count > 0)
         {
-            var throttled = boost.Classes.Where(c => !c.BoostVerified).ToList();
+            var throttled = measuredClasses.Where(c => !c.BoostVerified).ToList();
             if (throttled.Count > 0)
             {
                 findings.Add(new AuditFinding
@@ -410,7 +417,7 @@ public static class RuleEngine
                     Category = "CPU & Power",
                     Title = "Low idle % Performance Limit / Event 37 verified as benign CPPC reporting",
                     Summary = "Windows reported low idle % Performance Limit or Kernel-Processor-Power Event 37, but every CPU core class boosted cleanly under pinned load. No real throttling is present.",
-                    Evidence = boost.Classes.Select(c =>
+                    Evidence = measuredClasses.Select(c =>
                         $"{c.Label} (Core {c.TestedCoreIndex}): idle limit {c.IdlePerfLimitPercent:F0}% -> loaded {c.LoadedPerfPercent:F1}% (~{c.EstimatedLoadedMHz:F0} MHz)").ToList()
                 });
             }

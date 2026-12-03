@@ -18,15 +18,13 @@ internal static class MemoryProbe
         double commitUsedMiB = 0;
         double commitLimitMiB = 0;
         double activePagefileMiB = 0;
+        bool systemCommitAvailable = false;
 
         var ms = new Kernel32.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<Kernel32.MEMORYSTATUSEX>() };
         if (Kernel32.GlobalMemoryStatusEx(ref ms))
         {
             totalPhysMiB = ms.ullTotalPhys / (1024.0 * 1024.0);
             availPhysMiB = ms.ullAvailPhys / (1024.0 * 1024.0);
-            commitLimitMiB = ms.ullTotalPageFile / (1024.0 * 1024.0);
-            commitUsedMiB = (ms.ullTotalPageFile - ms.ullAvailPageFile) / (1024.0 * 1024.0);
-            activePagefileMiB = Math.Max(0, commitLimitMiB - totalPhysMiB);
         }
 
         var pi = new PsApi.PERFORMANCE_INFORMATION { cb = (uint)Marshal.SizeOf<PsApi.PERFORMANCE_INFORMATION>() };
@@ -38,6 +36,11 @@ internal static class MemoryProbe
             commitUsedMiB = pi.CommitTotal * pageMiB;
             commitLimitMiB = pi.CommitLimit * pageMiB;
             activePagefileMiB = Math.Max(0, commitLimitMiB - totalPhysMiB);
+            systemCommitAvailable = true;
+        }
+        else
+        {
+            warnings.Add("GetPerformanceInfo failed; system commit metrics are unavailable. Physical memory is reported from GlobalMemoryStatusEx only.");
         }
 
         bool autoManaged = false;
@@ -81,28 +84,30 @@ internal static class MemoryProbe
         try
         {
             // Last 7 days = 604800000 ms
-            var oomEvents = EventLogHelper.QueryRecent(
+            var oomQuery = EventLogHelper.QueryRecent(
                 "System",
                 "*[System[Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and EventID=2004 and TimeCreated[timediff(@SystemTime) <= 604800000]]]",
                 maxEvents: 30);
-            oom2004Count = oomEvents.Count;
-            foreach (var e in oomEvents.Take(6))
+            RecordQueryWarning(warnings, oomQuery, "Resource-Exhaustion-Detector Event 2004");
+            oom2004Count = oomQuery.Events.Count;
+            foreach (var e in oomQuery.Events.Take(6))
             {
                 recentEvents.Add(new OomEventSummary(e.TimestampUtc, e.EventId, e.ProviderName, ExtractOomSummary(e.RawXml)));
             }
 
             var appCrashes = EventLogHelper.QueryRecent(
                 "Application",
-                "*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= 604800000]]]",
-                maxEvents: 50);
-            foreach (var e in appCrashes)
+                "*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[timediff(@SystemTime) <= 604800000]] and EventData[Data[7]='c00001ad' or Data[7]='0xc00001ad' or Data[7]='C00001AD' or Data[7]='0xC00001AD']]",
+                maxEvents: 100);
+            RecordQueryWarning(warnings, appCrashes, "Application Error 0xc00001ad");
+            foreach (var e in appCrashes.Events)
             {
-                if (e.RawXml.Contains("c00001ad", StringComparison.OrdinalIgnoreCase))
-                {
-                    commitCrashCount++;
-                    if (recentEvents.Count < 10)
-                        recentEvents.Add(new OomEventSummary(e.TimestampUtc, e.EventId, "Application Error (0xc00001ad)", ExtractAppCrashSummary(e.RawXml)));
-                }
+                if (!IsCommitmentLimitCrash(e.RawXml))
+                    continue;
+
+                commitCrashCount++;
+                if (recentEvents.Count < 10)
+                    recentEvents.Add(new OomEventSummary(e.TimestampUtc, e.EventId, "Application Error (0xc00001ad)", ExtractAppCrashSummary(e.RawXml)));
             }
         }
         catch (Exception ex)
@@ -116,6 +121,7 @@ internal static class MemoryProbe
             AvailablePhysicalMiB = Math.Round(availPhysMiB, 1),
             CommitUsedMiB = Math.Round(commitUsedMiB, 1),
             CommitLimitMiB = Math.Round(commitLimitMiB, 1),
+            SystemCommitAvailable = systemCommitAvailable,
             AutomaticManagedPagefile = autoManaged,
             ConfiguredPagingFiles = configuredPagingFiles,
             ActivePagefileSizeMiB = Math.Round(activePagefileMiB, 1),
@@ -124,6 +130,37 @@ internal static class MemoryProbe
             CommitCrashCount7Days = commitCrashCount,
             RecentOomEvents = recentEvents.OrderByDescending(e => e.TimestampUtc).ToList()
         };
+    }
+
+    private static void RecordQueryWarning(List<string> warnings, EventLogHelper.QueryResult query, string label)
+    {
+        if (!query.Succeeded)
+            warnings.Add($"{label} event-log scan failed: {query.Error}");
+        else if (query.Incomplete)
+            warnings.Add($"{label} event-log scan was partial: {query.Error}");
+    }
+
+    private static bool IsCommitmentLimitCrash(string xml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            var data = doc.Descendants().Where(x => x.Name.LocalName == "Data").ToList();
+            string? code = data.Count >= 7 ? data[6].Value : null;
+            return NormalizeExceptionCode(code) == "c00001ad";
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string NormalizeExceptionCode(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "";
+        var s = raw.Trim().ToLowerInvariant();
+        return s.StartsWith("0x", StringComparison.Ordinal) ? s[2..] : s;
     }
 
     private static string ExtractOomSummary(string xml)

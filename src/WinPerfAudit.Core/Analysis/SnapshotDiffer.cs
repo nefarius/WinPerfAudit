@@ -55,8 +55,28 @@ public static class SnapshotDiffer
             .ThenBy(c => c.SessionName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var beforeIds = before.Findings.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var afterIds = after.Findings.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var beforeById = before.Findings
+            .GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var afterById = after.Findings
+            .GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var resolved = before.Findings.Where(f => !afterById.ContainsKey(f.Id)).ToList();
+        var introduced = after.Findings.Where(f => !beforeById.ContainsKey(f.Id)).ToList();
+        var worsened = new List<AuditFinding>();
+        var persisting = new List<AuditFinding>();
+
+        foreach (var afterFinding in after.Findings)
+        {
+            if (!beforeById.TryGetValue(afterFinding.Id, out var beforeFinding))
+                continue;
+
+            if (afterFinding.Severity > beforeFinding.Severity)
+                worsened.Add(afterFinding);
+            else
+                persisting.Add(afterFinding);
+        }
 
         return new SnapshotDiff
         {
@@ -68,9 +88,10 @@ public static class SnapshotDiffer
             HealthScoreAfter = after.HealthScore,
             KeyMetrics = metrics,
             EtwChanges = etwChanges,
-            ResolvedFindings = before.Findings.Where(f => !afterIds.Contains(f.Id)).ToList(),
-            IntroducedFindings = after.Findings.Where(f => !beforeIds.Contains(f.Id)).ToList(),
-            PersistingFindings = after.Findings.Where(f => beforeIds.Contains(f.Id)).ToList()
+            ResolvedFindings = resolved,
+            IntroducedFindings = introduced,
+            WorsenedFindings = worsened,
+            PersistingFindings = persisting
         };
     }
 }

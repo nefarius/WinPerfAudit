@@ -201,7 +201,7 @@ internal static class Program
             Console.WriteLine($"Saved HTML diff : {Path.GetFullPath(htmlPath)}");
         }
 
-        return diff.IntroducedFindings.Any(f => f.Severity >= Severity.High) ? 1 : 0;
+        return diff.IntroducedFindings.Concat(diff.WorsenedFindings).Any(f => f.Severity >= Severity.High) ? 1 : 0;
     }
 
     private static int RunRender(string[] args)

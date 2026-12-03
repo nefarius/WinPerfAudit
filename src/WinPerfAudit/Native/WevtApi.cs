@@ -8,7 +8,9 @@ internal static partial class WevtApi
     public const uint EvtQueryReverseDirection = 0x200;
     public const uint EvtRenderEventXml = 1;
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const int WAIT_TIMEOUT = 258;
     public const int ERROR_NO_MORE_ITEMS = 259;
+    public const int ERROR_TIMEOUT = 1460;
 
     [LibraryImport("wevtapi.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial IntPtr EvtQuery(

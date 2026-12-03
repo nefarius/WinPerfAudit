@@ -78,6 +78,7 @@ public sealed record MemoryData
     public double CommitUsedMiB { get; init; }
     public double CommitLimitMiB { get; init; }
     public double CommitPercent => CommitLimitMiB > 0 ? Math.Round(CommitUsedMiB / CommitLimitMiB * 100.0, 2) : 0;
+    public bool SystemCommitAvailable { get; init; } = true;
     public bool AutomaticManagedPagefile { get; init; }
     public IReadOnlyList<string> ConfiguredPagingFiles { get; init; } = [];
     public double ActivePagefileSizeMiB { get; init; }
@@ -226,6 +227,7 @@ public sealed record EfficiencyClassBoostResult
     public double LoadedPerfPercent { get; init; }
     public double EstimatedLoadedMHz { get; init; }
     public double NominalMHz { get; init; }
+    public bool MeasurementAvailable { get; init; } = true;
     public bool BoostVerified { get; init; }
 }
 

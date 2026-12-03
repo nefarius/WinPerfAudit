@@ -88,9 +88,7 @@ internal static class WindowedSampler
                 foreach (var kv in pdhCounters)
                 {
                     if (Pdh.PdhGetFormattedCounterValue(kv.Value.Handle, Pdh.PDH_FMT_DOUBLE, out _, out var val) == Pdh.ERROR_SUCCESS
-                        && val.CStatus == 0
-                        && !double.IsNaN(val.DoubleValue)
-                        && !double.IsInfinity(val.DoubleValue))
+                        && Pdh.IsValidSample(in val))
                     {
                         kv.Value.Values.Add(val.DoubleValue);
                     }
