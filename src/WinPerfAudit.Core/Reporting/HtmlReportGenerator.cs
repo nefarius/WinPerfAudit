@@ -179,10 +179,19 @@ public static class HtmlReportGenerator
         sb.AppendLine("<body><div class=\"wrap\">");
         sb.AppendLine("<header class=\"hero\">");
         sb.AppendLine($"  <div><div class=\"eyebrow\">WinPerfAudit Before / After Comparison</div><h1>Snapshot Diff</h1><p class=\"sub\"><strong>Before:</strong> {E(d.BeforeLabel)}<br><strong>After:</strong> {E(d.AfterLabel)}</p></div>");
-        sb.AppendLine($"  <div class=\"score-box\" style=\"border-color:{deltaColor}\"><div class=\"score-val\" style=\"color:{deltaColor}\">{d.HealthScoreBefore} → {d.HealthScoreAfter}</div><div class=\"score-lbl\">{(d.EtwComparisonComplete ? $"Delta {d.HealthScoreDelta:+#;-#;0}" : "Comparable excl. ETW")}</div></div>");
+        string scoreLbl = (d.EtwComparisonComplete, d.PagingComparisonComplete) switch
+        {
+            (true, true) => $"Delta {d.HealthScoreDelta:+#;-#;0}",
+            (false, true) => "Comparable excl. ETW",
+            (true, false) => "Comparable excl. paging",
+            (false, false) => "Comparable excl. ETW/paging"
+        };
+        sb.AppendLine($"  <div class=\"score-box\" style=\"border-color:{deltaColor}\"><div class=\"score-val\" style=\"color:{deltaColor}\">{d.HealthScoreBefore} → {d.HealthScoreAfter}</div><div class=\"score-lbl\">{scoreLbl}</div></div>");
         sb.AppendLine("</header>");
         if (!d.EtwComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>ETW session comparison skipped because enumeration failed on one or both snapshots. Health scores exclude ETW findings so a failed query cannot look like remediation.</p></div>");
+        if (!d.PagingComparisonComplete)
+            sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration was not observed on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
 
         sb.AppendLine("<div class=\"card\"><h3>Key Metric Deltas</h3><table><thead><tr><th>Metric</th><th class=\"num\">Before</th><th class=\"num\">After</th><th class=\"num\">Delta</th><th>Status</th></tr></thead><tbody>");
         foreach (var m in d.KeyMetrics)

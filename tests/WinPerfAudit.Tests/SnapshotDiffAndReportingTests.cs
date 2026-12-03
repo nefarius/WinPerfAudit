@@ -302,7 +302,8 @@ public sealed class SnapshotDiffAndReportingTests
                 AutomaticManagedPagefile = false,
                 ConfiguredPagingFiles = [],
                 ActivePagefileSizeMiB = 0
-            }
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
         });
         var after = RuleEngine.Evaluate(new AuditSnapshot
         {
@@ -314,16 +315,48 @@ public sealed class SnapshotDiffAndReportingTests
                 CommitLimitMiB = 8192,
                 SystemCommitAvailable = true,
                 PagingConfigurationAvailable = false
-            }
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
         });
 
         Assert.Contains(before.Findings, f => f.Id == "MEM-001");
         Assert.DoesNotContain(after.Findings, f => f.Id == "MEM-001");
 
         var diff = SnapshotDiffer.Compare(before, after, "measured-paging.json", "unobserved-paging.json");
+        Assert.False(diff.PagingComparisonComplete);
         Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == "MEM-001");
         Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
         Assert.Equal(0, diff.HealthScoreDelta);
         Assert.True(diff.HealthScoreBefore > before.HealthScore);
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("Paging comparison skipped", html, StringComparison.Ordinal);
+        Assert.Contains("Comparable excl. paging", html, StringComparison.Ordinal);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, writer, useColor: false);
+        Assert.Contains("Paging comparison skipped", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotDiff_DuplicateCaseInsensitiveSessionNames_KeepTheFirstAndDoNotThrow()
+    {
+        static AuditSnapshot Snap() => RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 2,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo { Name = "DupSession", BufferSizeKB = 64, LiveRateKBPerSec = 10 },
+                    new EtwSessionInfo { Name = "dupsession", BufferSizeKB = 64, LiveRateKBPerSec = 800 }
+                ]
+            }
+        });
+
+        var diff = SnapshotDiffer.Compare(Snap(), Snap(), "a.json", "b.json");
+        Assert.True(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.SessionName.Equals("DupSession", StringComparison.OrdinalIgnoreCase));
     }
 }

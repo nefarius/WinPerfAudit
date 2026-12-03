@@ -227,8 +227,11 @@ internal static class Program
 
         if (!diff.EtwComparisonComplete)
             Console.Error.WriteLine("ETW session comparison skipped because enumeration failed on one or both snapshots.");
+        if (!diff.PagingComparisonComplete)
+            Console.Error.WriteLine("Paging comparison skipped because configuration was not observed on one or both snapshots.");
 
         return !diff.EtwComparisonComplete
+            || !diff.PagingComparisonComplete
             || diff.IntroducedFindings.Concat(diff.WorsenedFindings).Any(f => f.Severity >= Severity.High)
             ? 1
             : 0;
@@ -332,7 +335,7 @@ Audit Options:
 
 Exit Codes:
   0  Clean / Info / Medium only
-  1  High finding, High regression in diff, or incomplete ETW comparison in diff
+  1  High finding, High regression in diff, or incomplete ETW/paging comparison in diff
   2  At least one Critical severity finding
 """);
     }

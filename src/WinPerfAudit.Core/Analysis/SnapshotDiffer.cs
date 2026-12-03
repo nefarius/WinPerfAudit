@@ -33,8 +33,8 @@ public static class SnapshotDiffer
 
         metrics.Add(new("File Create-Close Latency", "ms", before.Storage.FileCreateCloseAvgMs, after.Storage.FileCreateCloseAvgMs, LowerIsBetter: true));
 
-        var beforeEtw = (before.Etw.Sessions ?? []).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
-        var afterEtw = (after.Etw.Sessions ?? []).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var beforeEtw = FirstSessionByName(before.Etw.Sessions);
+        var afterEtw = FirstSessionByName(after.Etw.Sessions);
         var etwNames = beforeEtw.Keys.Union(afterEtw.Keys, StringComparer.OrdinalIgnoreCase);
 
         var etwChanges = new List<EtwSessionDelta>();
@@ -118,6 +118,7 @@ public static class SnapshotDiffer
             HealthScoreBefore = RuleEngine.ComputeHealthScore(scoreBeforeFindings),
             HealthScoreAfter = RuleEngine.ComputeHealthScore(scoreAfterFindings),
             EtwComparisonComplete = etwComparable,
+            PagingComparisonComplete = pagingComparable,
             KeyMetrics = metrics,
             EtwChanges = etwChanges,
             ResolvedFindings = resolved,
@@ -126,4 +127,9 @@ public static class SnapshotDiffer
             PersistingFindings = persisting
         };
     }
+
+    private static Dictionary<string, EtwSessionInfo> FirstSessionByName(IReadOnlyList<EtwSessionInfo>? sessions) =>
+        (sessions ?? [])
+            .GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 }
