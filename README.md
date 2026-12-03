@@ -50,7 +50,7 @@ winperf-audit render snapshot.json --html report.html
 | Code | Meaning |
 |---:|---|
 | `0` | Clean / Info / Low / Medium findings only |
-| `1` | At least one High severity finding (or High regression in `diff`) |
+| `1` | At least one High severity finding, a High regression in `diff`, or an incomplete ETW comparison in `diff` |
 | `2` | At least one Critical severity finding |
 
 ## Building from Source

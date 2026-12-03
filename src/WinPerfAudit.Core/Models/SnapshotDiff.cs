@@ -9,6 +9,7 @@ public sealed record SnapshotDiff
     public int HealthScoreBefore { get; init; }
     public int HealthScoreAfter { get; init; }
     public int HealthScoreDelta => HealthScoreAfter - HealthScoreBefore;
+    public bool EtwComparisonComplete { get; init; } = true;
 
     public IReadOnlyList<MetricDelta> KeyMetrics { get; init; } = [];
     public IReadOnlyList<EtwSessionDelta> EtwChanges { get; init; } = [];

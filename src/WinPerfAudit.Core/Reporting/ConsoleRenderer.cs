@@ -74,6 +74,8 @@ public static class ConsoleRenderer
         output.WriteLine($"After : {diff.AfterLabel}");
         var scoreDir = diff.HealthScoreDelta > 0 ? "1;32" : diff.HealthScoreDelta < 0 ? "1;31" : "33";
         output.WriteLine($"Health Score: {diff.HealthScoreBefore} -> {diff.HealthScoreAfter} ({C(scoreDir, $"{diff.HealthScoreDelta:+#;-#;0}")})");
+        if (!diff.EtwComparisonComplete)
+            output.WriteLine(C("33", "ETW session comparison skipped (enumeration failed on one or both snapshots). Health scores exclude ETW findings."));
         output.WriteLine();
 
         output.WriteLine(C("1", $"{"Metric",-32} {"Before",12} {"After",12} {"Delta",12}  Status"));

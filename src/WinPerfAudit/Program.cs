@@ -225,7 +225,13 @@ internal static class Program
             Console.WriteLine($"Saved HTML diff : {Path.GetFullPath(htmlPath)}");
         }
 
-        return diff.IntroducedFindings.Concat(diff.WorsenedFindings).Any(f => f.Severity >= Severity.High) ? 1 : 0;
+        if (!diff.EtwComparisonComplete)
+            Console.Error.WriteLine("ETW session comparison skipped because enumeration failed on one or both snapshots.");
+
+        return !diff.EtwComparisonComplete
+            || diff.IntroducedFindings.Concat(diff.WorsenedFindings).Any(f => f.Severity >= Severity.High)
+            ? 1
+            : 0;
     }
 
     private static int RunRender(string[] args)
@@ -252,7 +258,9 @@ internal static class Program
 
         var snap = JsonSerializer.Deserialize(File.ReadAllText(input), AuditJsonContext.Default.AuditSnapshot)
             ?? throw new InvalidOperationException($"Failed to parse {input}");
-        var reEvaluated = RuleEngine.Evaluate(snap);
+        var warnings = snap.CollectionWarnings.ToList();
+        warnings.Add($"Rendered from an imported snapshot of '{snap.System.MachineName}'. Confirm remediation targets that host before running commands.");
+        var reEvaluated = RuleEngine.Evaluate(snap with { CollectionWarnings = warnings });
         WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
         Console.WriteLine($"Rendered HTML report: {Path.GetFullPath(htmlOut)}");
         return 0;
@@ -324,7 +332,7 @@ Audit Options:
 
 Exit Codes:
   0  Clean / Info / Medium only
-  1  At least one High severity finding (or High regression in diff)
+  1  High finding, High regression in diff, or incomplete ETW comparison in diff
   2  At least one Critical severity finding
 """);
     }

@@ -198,6 +198,18 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.DoesNotContain(diff.ResolvedFindings, f =>
             f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
             || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.Equal(0, diff.HealthScoreDelta);
+        Assert.True(before.HealthScore < after.HealthScore);
+        Assert.True(diff.HealthScoreBefore > before.HealthScore);
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("enumeration failed", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Comparable excl. ETW", html, StringComparison.Ordinal);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, writer, useColor: false);
+        Assert.Contains("ETW session comparison skipped", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

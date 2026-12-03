@@ -175,13 +175,19 @@ internal static class WindowedSampler
             fixed (IntPtr* arrPtr = ptrs)
             {
                 uint status = EtwNative.QueryAllTracesW(arrPtr, maxSessions, out uint count);
-                if (status != EtwNative.ERROR_SUCCESS && status != EtwNative.ERROR_MORE_DATA)
+                if (status == EtwNative.ERROR_SUCCESS)
+                {
+                    succeeded = true;
+                }
+                else if (status == EtwNative.ERROR_MORE_DATA)
+                {
+                    warnings.Add($"QueryAllTracesW truncated at {maxSessions} session slots ({count} sessions reported). ETW coverage is incomplete.");
+                }
+                else
                 {
                     warnings.Add($"QueryAllTracesW returned Win32 error {status} (elevated rights required for full ETW telemetry).");
                     return result;
                 }
-
-                succeeded = true;
 
                 for (uint i = 0; i < Math.Min(count, maxSessions); i++)
                 {

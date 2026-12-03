@@ -31,7 +31,7 @@ public static class RuleEngine
         };
     }
 
-    private static int ComputeHealthScore(IReadOnlyList<AuditFinding> findings)
+    internal static int ComputeHealthScore(IReadOnlyList<AuditFinding> findings)
     {
         int penalty = 0;
         foreach (var finding in findings)
@@ -246,7 +246,7 @@ public static class RuleEngine
                 foreach (var svc in known.RelatedServices)
                 {
                     if (IsSafeEtwSessionName(svc))
-                        remediation.Add($"sc query \"{svc}\"");
+                        remediation.Add($"sc.exe query \"{svc}\"");
                 }
             }
             else if (IsSafeEtwSessionName(session.Name))

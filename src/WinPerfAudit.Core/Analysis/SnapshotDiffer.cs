@@ -96,14 +96,22 @@ public static class SnapshotDiffer
                 persisting.Add(afterFinding);
         }
 
+        var scoreBeforeFindings = etwComparable
+            ? before.Findings
+            : before.Findings.Where(f => !IsEtwFinding(f)).ToList();
+        var scoreAfterFindings = etwComparable
+            ? after.Findings
+            : after.Findings.Where(f => !IsEtwFinding(f)).ToList();
+
         return new SnapshotDiff
         {
             BeforeLabel = beforeLabel ?? $"{before.System.MachineName} ({before.CapturedUtc:yyyy-MM-dd HH:mm}Z)",
             AfterLabel = afterLabel ?? $"{after.System.MachineName} ({after.CapturedUtc:yyyy-MM-dd HH:mm}Z)",
             BeforeCapturedUtc = before.CapturedUtc,
             AfterCapturedUtc = after.CapturedUtc,
-            HealthScoreBefore = before.HealthScore,
-            HealthScoreAfter = after.HealthScore,
+            HealthScoreBefore = RuleEngine.ComputeHealthScore(scoreBeforeFindings),
+            HealthScoreAfter = RuleEngine.ComputeHealthScore(scoreAfterFindings),
+            EtwComparisonComplete = etwComparable,
             KeyMetrics = metrics,
             EtwChanges = etwChanges,
             ResolvedFindings = resolved,

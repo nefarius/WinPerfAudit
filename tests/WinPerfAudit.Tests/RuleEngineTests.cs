@@ -440,7 +440,7 @@ public sealed class RuleEngineTests
         var catalogSnap = RuleEngine.Evaluate(CreateBrokenPreFixSnapshot());
         var catalogFinding = Assert.Single(catalogSnap.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal));
         string catalogRemediation = string.Join("\n", catalogFinding.RemediationCommands);
-        Assert.Contains("sc query \"IntelCollectorService\"", catalogRemediation, StringComparison.Ordinal);
+        Assert.Contains("sc.exe query \"IntelCollectorService\"", catalogRemediation, StringComparison.Ordinal);
         Assert.DoesNotContain("sc stop", catalogRemediation, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("start= disabled", catalogRemediation, StringComparison.OrdinalIgnoreCase);
     }
