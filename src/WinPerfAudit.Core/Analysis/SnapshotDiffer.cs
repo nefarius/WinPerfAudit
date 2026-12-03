@@ -6,7 +6,11 @@ public static class SnapshotDiffer
 {
     public static SnapshotDiff Compare(AuditSnapshot before, AuditSnapshot after, string? beforeLabel = null, string? afterLabel = null)
     {
-        bool etwComparable = before.Etw.EnumerationSucceeded == true && after.Etw.EnumerationSucceeded == true;
+        bool etwComparable = before.Etw.EnumerationSucceeded == true
+            && after.Etw.EnumerationSucceeded == true
+            && before.Etw.Sessions is not null
+            && after.Etw.Sessions is not null;
+        bool pagingComparable = before.Memory.PagingConfigurationAvailable && after.Memory.PagingConfigurationAvailable;
 
         var metrics = new List<MetricDelta>
         {
@@ -29,8 +33,8 @@ public static class SnapshotDiffer
 
         metrics.Add(new("File Create-Close Latency", "ms", before.Storage.FileCreateCloseAvgMs, after.Storage.FileCreateCloseAvgMs, LowerIsBetter: true));
 
-        var beforeEtw = before.Etw.Sessions.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
-        var afterEtw = after.Etw.Sessions.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var beforeEtw = (before.Etw.Sessions ?? []).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var afterEtw = (after.Etw.Sessions ?? []).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
         var etwNames = beforeEtw.Keys.Union(afterEtw.Keys, StringComparer.OrdinalIgnoreCase);
 
         var etwChanges = new List<EtwSessionDelta>();
@@ -76,11 +80,17 @@ public static class SnapshotDiffer
             f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
             || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase);
 
+        static bool IsMem001(AuditFinding f) =>
+            f.Id.Equals("MEM-001", StringComparison.OrdinalIgnoreCase);
+
+        bool IncludeFinding(AuditFinding f) =>
+            (etwComparable || !IsEtwFinding(f)) && (pagingComparable || !IsMem001(f));
+
         var resolved = before.Findings
-            .Where(f => !afterById.ContainsKey(f.Id) && (etwComparable || !IsEtwFinding(f)))
+            .Where(f => !afterById.ContainsKey(f.Id) && IncludeFinding(f))
             .ToList();
         var introduced = after.Findings
-            .Where(f => !beforeById.ContainsKey(f.Id) && (etwComparable || !IsEtwFinding(f)))
+            .Where(f => !beforeById.ContainsKey(f.Id) && IncludeFinding(f))
             .ToList();
         var worsened = new List<AuditFinding>();
         var persisting = new List<AuditFinding>();
@@ -96,12 +106,8 @@ public static class SnapshotDiffer
                 persisting.Add(afterFinding);
         }
 
-        var scoreBeforeFindings = etwComparable
-            ? before.Findings
-            : before.Findings.Where(f => !IsEtwFinding(f)).ToList();
-        var scoreAfterFindings = etwComparable
-            ? after.Findings
-            : after.Findings.Where(f => !IsEtwFinding(f)).ToList();
+        var scoreBeforeFindings = before.Findings.Where(IncludeFinding).ToList();
+        var scoreAfterFindings = after.Findings.Where(IncludeFinding).ToList();
 
         return new SnapshotDiff
         {

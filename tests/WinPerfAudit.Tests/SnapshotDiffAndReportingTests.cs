@@ -84,7 +84,7 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.NotNull(restored);
         Assert.Equal(original.HealthScore, restored!.HealthScore);
         Assert.Equal(original.Findings.Count, restored.Findings.Count);
-        Assert.Equal("PlaycastSleepMonitor", restored.Etw.Sessions[0].Name);
+        Assert.Equal("PlaycastSleepMonitor", restored.Etw.Sessions![0].Name);
     }
 
     [Fact]
@@ -257,5 +257,73 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.DoesNotContain(diff.ResolvedFindings, f =>
             f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
             || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void SnapshotDiff_AssertedEtwSuccessWithOmittedSessions_IsIncomplete()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var asserted = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                EnumerationSucceeded = true
+            }
+        };
+        var json = JsonSerializer.Serialize(asserted, AuditJsonContext.Default.AuditSnapshot);
+        Assert.DoesNotContain("\"sessions\"", json, StringComparison.OrdinalIgnoreCase);
+
+        var after = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException("Failed to deserialize asserted-success snapshot."));
+        Assert.True(after.Etw.EnumerationSucceeded);
+        Assert.Null(after.Etw.Sessions);
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured.json", "asserted.json");
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void SnapshotDiff_DoesNotTreatMissingPagingCoverageAsResolvedPagefileFinding()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = false
+            }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(after.Findings, f => f.Id == "MEM-001");
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured-paging.json", "unobserved-paging.json");
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+        Assert.Equal(0, diff.HealthScoreDelta);
+        Assert.True(diff.HealthScoreBefore > before.HealthScore);
     }
 }

@@ -208,7 +208,7 @@ public static class RuleEngine
 
     private static void EvaluateEtwSessions(AuditSnapshot s, List<AuditFinding> findings)
     {
-        foreach (var session in s.Etw.Sessions)
+        foreach (var session in s.Etw.Sessions ?? [])
         {
             bool highRate = session.LiveRateKBPerSec >= 500.0;
             var badProviders = session.Providers
@@ -500,10 +500,7 @@ public static class RuleEngine
             .Select(c => char.IsLetterOrDigit(c) ? c : '_')
             .ToArray();
         var s = new string(chars).Trim('_');
-        if (s.Length == 0)
-            return "UNKNOWN";
-
-        bool needsHash = s.Length > 24 || raw.Any(c => !char.IsLetterOrDigit(c));
+        bool needsHash = s.Length == 0 || s.Length > 24 || raw.Any(c => !char.IsLetterOrDigit(c));
         if (!needsHash)
             return s;
 
@@ -513,6 +510,9 @@ public static class RuleEngine
             hash ^= c;
             hash *= 16777619;
         }
+
+        if (s.Length == 0)
+            return $"PUNCT_{hash:X8}";
 
         string prefix = s.Length > 16 ? s[..16] : s;
         return $"{prefix}_{hash:X8}";

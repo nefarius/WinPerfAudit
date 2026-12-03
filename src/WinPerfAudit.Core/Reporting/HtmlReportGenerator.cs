@@ -95,7 +95,7 @@ public static class HtmlReportGenerator
         sb.AppendLine("<section id=\"tab-etw\" class=\"panel\">");
         sb.AppendLine($"<div class=\"card\"><h3>Active ETW Sessions ({s.Etw.TotalSessionCount}) — Combined Live Rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s</h3>");
         sb.AppendLine("<table><thead><tr><th>Session Name</th><th class=\"num\">Live KB/s</th><th class=\"num\">Delta Bufs</th><th class=\"num\">Total MB</th><th class=\"num\">Buf KB</th><th class=\"num\">Lost</th><th>Notable Providers</th></tr></thead><tbody>");
-        foreach (var sess in s.Etw.Sessions.OrderByDescending(x => x.LiveRateKBPerSec).ThenByDescending(x => x.TotalWrittenMB))
+        foreach (var sess in (s.Etw.Sessions ?? []).OrderByDescending(x => x.LiveRateKBPerSec).ThenByDescending(x => x.TotalWrittenMB))
         {
             var rowCls = sess.LiveRateKBPerSec >= 500 ? "row-bad" : sess.LiveRateKBPerSec >= 100 ? "row-warn" : "";
             var provText = sess.Providers.Count == 0

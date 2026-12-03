@@ -125,7 +125,7 @@ public sealed record EtwAuditData
     public int TotalSessionCount { get; init; }
     public double TotalLiveRateKBPerSec { get; init; }
     public bool? EnumerationSucceeded { get; init; }
-    public IReadOnlyList<EtwSessionInfo> Sessions { get; init; } = [];
+    public IReadOnlyList<EtwSessionInfo>? Sessions { get; init; }
 }
 
 public sealed record EtwSessionInfo

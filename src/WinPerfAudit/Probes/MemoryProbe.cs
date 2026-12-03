@@ -51,11 +51,11 @@ internal static class MemoryProbe
             using var mm = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management");
             if (mm is not null)
             {
-                pagingConfigurationAvailable = true;
                 if (mm.GetValue("PagingFiles") is string[] pf)
                     configuredPagingFiles.AddRange(pf.Where(x => !string.IsNullOrWhiteSpace(x)));
                 // AutomaticManagedPagefile is stored in PagefileOnOsVolume / PagingFiles containing "?:\pagefile.sys"
                 autoManaged = configuredPagingFiles.Any(p => p.StartsWith(@"?:\pagefile.sys", StringComparison.OrdinalIgnoreCase));
+                pagingConfigurationAvailable = true;
             }
             else
             {

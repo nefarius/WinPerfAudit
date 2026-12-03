@@ -136,7 +136,7 @@ public sealed class RuleEngineTests
             TransitionFaultsPerSec = new CounterStats { Avg = 1200, P50 = 900, Max = 2500, SampleCount = 10 },
             PageReadsPerSec = new CounterStats { Avg = 1.2, P50 = 0.5, Max = 4.0, SampleCount = 10 }
         },
-        Etw = new EtwAuditData { TotalSessionCount = 47, TotalLiveRateKBPerSec = 12.8, EnumerationSucceeded = true },
+        Etw = new EtwAuditData { TotalSessionCount = 47, TotalLiveRateKBPerSec = 12.8, EnumerationSucceeded = true, Sessions = [] },
         Storage = new StorageAuditData
         {
             FileCreateCloseAvgMs = 1.12,
@@ -483,6 +483,32 @@ public sealed class RuleEngineTests
         string secondId = Assert.Single(second.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
         Assert.NotEqual(firstId, secondId);
         Assert.Contains(empty.Findings, f => f.Id == "ETW-RATE-UNKNOWN");
+
+        var punctA = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
+                Sessions = [Session("!!!")]
+            }
+        });
+        var punctB = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
+                Sessions = [Session("---")]
+            }
+        });
+        string punctAId = Assert.Single(punctA.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string punctBId = Assert.Single(punctB.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        Assert.NotEqual(punctAId, punctBId);
+        Assert.StartsWith("ETW-RATE-PUNCT_", punctAId, StringComparison.Ordinal);
+        Assert.DoesNotContain(punctA.Findings, f => f.Id == "ETW-RATE-UNKNOWN");
 
         var diff = SnapshotDiffer.Compare(first, second);
         Assert.Contains(diff.ResolvedFindings, f => f.Id == firstId);
