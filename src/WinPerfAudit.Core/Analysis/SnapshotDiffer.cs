@@ -1,0 +1,76 @@
+using WinPerfAudit.Core.Models;
+
+namespace WinPerfAudit.Core.Analysis;
+
+public static class SnapshotDiffer
+{
+    public static SnapshotDiff Compare(AuditSnapshot before, AuditSnapshot after, string? beforeLabel = null, string? afterLabel = null)
+    {
+        var metrics = new List<MetricDelta>
+        {
+            new("Idle Total CPU", "%", before.PerfCounters.ProcessorTimePercent.Avg, after.PerfCounters.ProcessorTimePercent.Avg, LowerIsBetter: true),
+            new("Idle Privileged (Kernel) CPU", "%", before.PerfCounters.PrivilegedTimePercent.Avg, after.PerfCounters.PrivilegedTimePercent.Avg, LowerIsBetter: true),
+            new("Idle DPC Time", "%", before.PerfCounters.DpcTimePercent.Avg, after.PerfCounters.DpcTimePercent.Avg, LowerIsBetter: true),
+            new("Idle Interrupt Time", "%", before.PerfCounters.InterruptTimePercent.Avg, after.PerfCounters.InterruptTimePercent.Avg, LowerIsBetter: true),
+            new("Context Switches/sec", "/s", before.PerfCounters.ContextSwitchesPerSec.Avg, after.PerfCounters.ContextSwitchesPerSec.Avg, LowerIsBetter: true),
+            new("Page Faults/sec", "/s", before.PerfCounters.PageFaultsPerSec.Avg, after.PerfCounters.PageFaultsPerSec.Avg, LowerIsBetter: true),
+            new("Transition Faults/sec", "/s", before.PerfCounters.TransitionFaultsPerSec.Avg, after.PerfCounters.TransitionFaultsPerSec.Avg, LowerIsBetter: true),
+            new("Commit Used", "%", before.Memory.CommitPercent, after.Memory.CommitPercent, LowerIsBetter: true),
+            new("Available Physical RAM", "GiB", Math.Round(before.Memory.AvailablePhysicalMiB / 1024.0, 2), Math.Round(after.Memory.AvailablePhysicalMiB / 1024.0, 2), LowerIsBetter: false),
+            new("Active ETW Sessions", "count", before.Etw.TotalSessionCount, after.Etw.TotalSessionCount, LowerIsBetter: true),
+            new("Total Live ETW Idle Rate", "KB/s", before.Etw.TotalLiveRateKBPerSec, after.Etw.TotalLiveRateKBPerSec, LowerIsBetter: true),
+            new("File Create-Close Latency", "ms", before.Storage.FileCreateCloseAvgMs, after.Storage.FileCreateCloseAvgMs, LowerIsBetter: true)
+        };
+
+        var beforeEtw = before.Etw.Sessions.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var afterEtw = after.Etw.Sessions.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        var etwNames = beforeEtw.Keys.Union(afterEtw.Keys, StringComparer.OrdinalIgnoreCase);
+
+        var etwChanges = new List<EtwSessionDelta>();
+        foreach (var name in etwNames)
+        {
+            var hasBefore = beforeEtw.TryGetValue(name, out var b);
+            var hasAfter = afterEtw.TryGetValue(name, out var a);
+
+            if (!hasBefore && hasAfter)
+            {
+                etwChanges.Add(new EtwSessionDelta(name, "Added", 0, a!.LiveRateKBPerSec, 0, a.TotalWrittenMB));
+            }
+            else if (hasBefore && !hasAfter)
+            {
+                etwChanges.Add(new EtwSessionDelta(name, "Removed", b!.LiveRateKBPerSec, 0, b.TotalWrittenMB, 0));
+            }
+            else if (hasBefore && hasAfter)
+            {
+                var rateDelta = Math.Abs(a!.LiveRateKBPerSec - b!.LiveRateKBPerSec);
+                if (rateDelta >= 25.0 || a.LiveRateKBPerSec >= 100.0 || b.LiveRateKBPerSec >= 100.0)
+                {
+                    etwChanges.Add(new EtwSessionDelta(name, "Changed", b.LiveRateKBPerSec, a.LiveRateKBPerSec, b.TotalWrittenMB, a.TotalWrittenMB));
+                }
+            }
+        }
+
+        etwChanges = etwChanges
+            .OrderByDescending(c => Math.Max(c.BeforeRateKBPerSec, c.AfterRateKBPerSec))
+            .ThenBy(c => c.SessionName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var beforeIds = before.Findings.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var afterIds = after.Findings.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return new SnapshotDiff
+        {
+            BeforeLabel = beforeLabel ?? $"{before.System.MachineName} ({before.CapturedUtc:yyyy-MM-dd HH:mm}Z)",
+            AfterLabel = afterLabel ?? $"{after.System.MachineName} ({after.CapturedUtc:yyyy-MM-dd HH:mm}Z)",
+            BeforeCapturedUtc = before.CapturedUtc,
+            AfterCapturedUtc = after.CapturedUtc,
+            HealthScoreBefore = before.HealthScore,
+            HealthScoreAfter = after.HealthScore,
+            KeyMetrics = metrics,
+            EtwChanges = etwChanges,
+            ResolvedFindings = before.Findings.Where(f => !afterIds.Contains(f.Id)).ToList(),
+            IntroducedFindings = after.Findings.Where(f => !beforeIds.Contains(f.Id)).ToList(),
+            PersistingFindings = after.Findings.Where(f => beforeIds.Contains(f.Id)).ToList()
+        };
+    }
+}

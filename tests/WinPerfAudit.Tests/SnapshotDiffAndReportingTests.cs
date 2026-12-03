@@ -1,0 +1,78 @@
+using System.Text.Json;
+using WinPerfAudit.Core.Analysis;
+using WinPerfAudit.Core.Models;
+using WinPerfAudit.Core.Reporting;
+using Xunit;
+
+namespace WinPerfAudit.Tests;
+
+public sealed class SnapshotDiffAndReportingTests
+{
+    [Fact]
+    public void SnapshotDiff_PreFixToPostFix_ShowsMassiveImprovementAndResolvedFindings()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot());
+        var after = RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot());
+
+        var diff = SnapshotDiffer.Compare(before, after, "pre-fix.json", "post-fix.json");
+
+        Assert.True(diff.HealthScoreDelta >= 80);
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == "DV-001");
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.Contains(diff.KeyMetrics, m => m.Name == "Idle Privileged (Kernel) CPU" && m.Direction == "Improved");
+        Assert.Contains(diff.KeyMetrics, m => m.Name == "Page Faults/sec" && m.Direction == "Improved");
+        Assert.Contains(diff.EtwChanges, e => e.SessionName == "intel.collector.lbr" && e.Status == "Removed");
+    }
+
+    [Fact]
+    public void SnapshotDiff_PostFixToPlaycastQa_FlagsNewEtwAndIoRegressions()
+    {
+        var baseline = RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot());
+        var qa = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+
+        var diff = SnapshotDiffer.Compare(baseline, qa, "baseline.json", "playcast-qa.json");
+
+        Assert.True(diff.HealthScoreDelta < 0);
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-RATE-PLAYCASTSLEEPMONITOR");
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
+        Assert.Contains(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor" && e.Status == "Added");
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_RoundTripsCleanly()
+    {
+        var original = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var json = JsonSerializer.Serialize(original, AuditJsonContext.Default.AuditSnapshot);
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+
+        Assert.NotNull(restored);
+        Assert.Equal(original.HealthScore, restored!.HealthScore);
+        Assert.Equal(original.Findings.Count, restored.Findings.Count);
+        Assert.Equal("PlaycastSleepMonitor", restored.Etw.Sessions[0].Name);
+    }
+
+    [Fact]
+    public void HtmlReportGenerator_ProducesValidEscapedSingleFileHtml()
+    {
+        var snap = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot() with
+        {
+            System = new SystemInfoData { MachineName = "TEST<script>alert(1)</script>" }
+        });
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+
+        Assert.StartsWith("<!DOCTYPE html>", html);
+        Assert.DoesNotContain("TEST<script>alert(1)</script>", html);
+        Assert.Contains("TEST&lt;script&gt;alert(1)&lt;/script&gt;", html);
+        Assert.Contains("PlaycastSleepMonitor", html);
+        Assert.Contains("PlaycastService", html);
+
+        var diff = SnapshotDiffer.Compare(
+            RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot()),
+            RuleEngine.Evaluate(RuleEngineTests.CreateCleanPostFixSnapshot()));
+        var diffHtml = HtmlReportGenerator.GenerateDiffHtml(diff);
+
+        Assert.StartsWith("<!DOCTYPE html>", diffHtml);
+        Assert.Contains("Resolved Findings", diffHtml);
+    }
+}

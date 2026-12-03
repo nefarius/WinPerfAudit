@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+*.log
+*.html
+*.json
+!global.json
+!appsettings*.json
+.vs/
+.idea/
+TestResults/

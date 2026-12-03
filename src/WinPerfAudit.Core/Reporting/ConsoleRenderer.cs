@@ -1,0 +1,116 @@
+using WinPerfAudit.Core.Models;
+
+namespace WinPerfAudit.Core.Reporting;
+
+public static class ConsoleRenderer
+{
+    public static void RenderAudit(AuditSnapshot s, TextWriter output, bool useColor = true)
+    {
+        string C(string code, string text) => useColor ? $"\x1b[{code}m{text}\x1b[0m" : text;
+
+        var scoreColor = s.HealthScore >= 85 ? "32" : s.HealthScore >= 60 ? "33" : "31";
+        output.WriteLine();
+        output.WriteLine(C("1;36", $"=== WinPerfAudit v{s.ToolVersion} — {s.System.MachineName} ==="));
+        output.WriteLine($"Captured: {s.CapturedUtc:yyyy-MM-dd HH:mm:ss} UTC | Elevated: {(s.IsElevated ? "Yes" : "No (partial)")} | Uptime: {TimeSpan.FromSeconds(s.System.UptimeSeconds):dd\\.hh\\:mm\\:ss}");
+        output.WriteLine($"Hardware: {s.System.Manufacturer} {s.System.Model} | {s.System.CpuName} ({s.System.LogicalProcessorCount} LPs)");
+        output.WriteLine($"OS:       {s.System.OsProductName} ({s.System.OsBuild}) | BIOS: {s.System.BiosVersion}");
+        output.WriteLine($"Health:   {C($"1;{scoreColor}", $"{s.HealthScore}/100")}  (Critical: {s.Findings.Count(f => f.Severity == Severity.Critical)}, High: {s.Findings.Count(f => f.Severity == Severity.High)}, Medium: {s.Findings.Count(f => f.Severity == Severity.Medium)})");
+        output.WriteLine();
+
+        output.WriteLine(C("1", "Key Idle Telemetry:"));
+        output.WriteLine($"  CPU Total / Kernel : {s.PerfCounters.ProcessorTimePercent.Avg,6:F2}% / {s.PerfCounters.PrivilegedTimePercent.Avg,6:F2}%  (DPC {s.PerfCounters.DpcTimePercent.Avg:F3}%, ISR {s.PerfCounters.InterruptTimePercent.Avg:F3}%)");
+        output.WriteLine($"  Context Switches   : {s.PerfCounters.ContextSwitchesPerSec.Avg,10:N0} /s   | Page Faults: {s.PerfCounters.PageFaultsPerSec.Avg,10:N0} /s (Transition {s.PerfCounters.TransitionFaultsPerSec.Avg:N0} /s)");
+        output.WriteLine($"  Memory Commit      : {s.Memory.CommitUsedMiB / 1024.0,6:F2} / {s.Memory.CommitLimitMiB / 1024.0:F2} GiB ({s.Memory.CommitPercent:F1}%) | Avail RAM: {s.Memory.AvailablePhysicalMiB / 1024.0:F2} GiB | Pagefile: {(s.Memory.ActivePagefileSizeMiB > 0 ? $"{s.Memory.ActivePagefileSizeMiB / 1024.0:F2} GiB" : "NONE")}");
+        output.WriteLine($"  Driver Verifier    : {(s.DriverVerifier.IsActive ? C("1;31", $"ACTIVE (0x{s.DriverVerifier.LiveFlags:X8}, {s.DriverVerifier.VerifiedDrivers.Count} drivers)") : C("32", "Off"))}");
+        output.WriteLine($"  ETW Sessions       : {s.Etw.TotalSessionCount} active | Combined Live Rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s");
+        if (s.Storage.FileProbeIterations > 0)
+            output.WriteLine($"  File Create-Close  : avg {s.Storage.FileCreateCloseAvgMs:F2} ms (p50 {s.Storage.FileCreateCloseP50Ms:F2} ms, p95 {s.Storage.FileCreateCloseP95Ms:F2} ms)");
+        output.WriteLine();
+
+        if (s.Findings.Count == 0)
+        {
+            output.WriteLine(C("1;32", "No performance issues detected. System idle profile looks clean."));
+        }
+        else
+        {
+            output.WriteLine(C("1", $"Findings ({s.Findings.Count}):"));
+            foreach (var f in s.Findings)
+            {
+                var sevCol = f.Severity switch
+                {
+                    Severity.Critical => "1;31",
+                    Severity.High => "31",
+                    Severity.Medium => "33",
+                    Severity.Low => "36",
+                    _ => "90"
+                };
+                output.WriteLine($"  [{C(sevCol, f.Severity.ToString().ToUpperInvariant().PadRight(8))}] {f.Id} — {C("1", f.Title)}");
+                output.WriteLine($"             {f.Summary}");
+                foreach (var ev in f.Evidence.Take(4))
+                    output.WriteLine($"               • {ev}");
+                if (f.RemediationCommands.Count > 0)
+                {
+                    output.WriteLine($"               {C("32", "Fix:")} {f.RemediationCommands[0]}");
+                }
+            }
+        }
+
+        if (s.CollectionWarnings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("33", "Collection Warnings:"));
+            foreach (var w in s.CollectionWarnings)
+                output.WriteLine($"  ! {w}");
+        }
+    }
+
+    public static void RenderDiff(SnapshotDiff diff, TextWriter output, bool useColor = true)
+    {
+        string C(string code, string text) => useColor ? $"\x1b[{code}m{text}\x1b[0m" : text;
+
+        output.WriteLine();
+        output.WriteLine(C("1;36", "=== WinPerfAudit Snapshot Diff ==="));
+        output.WriteLine($"Before: {diff.BeforeLabel}");
+        output.WriteLine($"After : {diff.AfterLabel}");
+        var scoreDir = diff.HealthScoreDelta > 0 ? "1;32" : diff.HealthScoreDelta < 0 ? "1;31" : "33";
+        output.WriteLine($"Health Score: {diff.HealthScoreBefore} -> {diff.HealthScoreAfter} ({C(scoreDir, $"{diff.HealthScoreDelta:+#;-#;0}")})");
+        output.WriteLine();
+
+        output.WriteLine(C("1", $"{"Metric",-32} {"Before",12} {"After",12} {"Delta",12}  Status"));
+        output.WriteLine(new string('-', 82));
+        foreach (var m in diff.KeyMetrics)
+        {
+            var col = m.Direction switch
+            {
+                "Improved" => "32",
+                "Regressed" => "31",
+                _ => "90"
+            };
+            output.WriteLine($"{m.Name,-32} {m.Before,10:F2} {m.Unit,-2} {m.After,10:F2} {m.Unit,-2} {m.Delta,+10:F2}  {C(col, m.Direction)}");
+        }
+
+        if (diff.ResolvedFindings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1;32", $"Resolved Findings ({diff.ResolvedFindings.Count}):"));
+            foreach (var f in diff.ResolvedFindings)
+                output.WriteLine($"  ✓ [{f.Severity}] {f.Id}: {f.Title}");
+        }
+
+        if (diff.IntroducedFindings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1;31", $"New Findings Introduced ({diff.IntroducedFindings.Count}):"));
+            foreach (var f in diff.IntroducedFindings)
+                output.WriteLine($"  ✗ [{f.Severity}] {f.Id}: {f.Title}");
+        }
+
+        if (diff.EtwChanges.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1", "Notable ETW Session Changes:"));
+            foreach (var e in diff.EtwChanges.Take(12))
+                output.WriteLine($"  [{e.Status,-7}] {e.SessionName,-36} {e.BeforeRateKBPerSec,8:F1} -> {e.AfterRateKBPerSec,8:F1} KB/s  ({e.AfterTotalMB:N1} MB total)");
+        }
+    }
+}
