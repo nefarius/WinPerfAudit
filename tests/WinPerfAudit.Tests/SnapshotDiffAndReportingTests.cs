@@ -228,6 +228,34 @@ public sealed class SnapshotDiffAndReportingTests
         var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
 
         Assert.NotNull(restored);
-        Assert.False(restored!.Etw.EnumerationSucceeded);
+        Assert.Equal(false, restored!.Etw.EnumerationSucceeded);
+    }
+
+    [Fact]
+    public void SnapshotDiff_OmittedEtwCoverage_IsNotTreatedAsSuccessfulEnumeration()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var omitted = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                Sessions = []
+            }
+        };
+        var json = JsonSerializer.Serialize(omitted, AuditJsonContext.Default.AuditSnapshot);
+        Assert.DoesNotContain("enumerationSucceeded", json, StringComparison.OrdinalIgnoreCase);
+
+        var after = RuleEngine.Evaluate(
+            JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot)
+            ?? throw new InvalidOperationException("Failed to deserialize omitted-coverage snapshot."));
+        Assert.Null(after.Etw.EnumerationSucceeded);
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured.json", "omitted.json");
+        Assert.False(diff.EtwComparisonComplete);
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.ResolvedFindings, f =>
+            f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
+            || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
     }
 }

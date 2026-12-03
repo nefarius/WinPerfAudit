@@ -103,7 +103,10 @@ public static class RuleEngine
     {
         var mem = s.Memory;
 
-        if (!mem.AutomaticManagedPagefile && mem.ConfiguredPagingFiles.Count == 0 && mem.ActivePagefileSizeMiB < 1.0)
+        if (mem.PagingConfigurationAvailable
+            && !mem.AutomaticManagedPagefile
+            && mem.ConfiguredPagingFiles.Count == 0
+            && mem.ActivePagefileSizeMiB < 1.0)
         {
             findings.Add(new AuditFinding
             {
@@ -499,7 +502,9 @@ public static class RuleEngine
         var s = new string(chars).Trim('_');
         if (s.Length == 0)
             return "UNKNOWN";
-        if (s.Length <= 24)
+
+        bool needsHash = s.Length > 24 || raw.Any(c => !char.IsLetterOrDigit(c));
+        if (!needsHash)
             return s;
 
         uint hash = 2166136261;
@@ -509,7 +514,8 @@ public static class RuleEngine
             hash *= 16777619;
         }
 
-        return $"{s[..16]}_{hash:X8}";
+        string prefix = s.Length > 16 ? s[..16] : s;
+        return $"{prefix}_{hash:X8}";
     }
 
     private static string PowerShellEncodedCommand(string script) =>

@@ -80,6 +80,7 @@ public sealed record MemoryData
     public double CommitPercent => CommitLimitMiB > 0 ? Math.Round(CommitUsedMiB / CommitLimitMiB * 100.0, 2) : 0;
     public bool SystemCommitAvailable { get; init; } = true;
     public bool AutomaticManagedPagefile { get; init; }
+    public bool PagingConfigurationAvailable { get; init; }
     public IReadOnlyList<string> ConfiguredPagingFiles { get; init; } = [];
     public double ActivePagefileSizeMiB { get; init; }
     public double MemoryCompressionWorkingSetMiB { get; init; }
@@ -123,7 +124,7 @@ public sealed record EtwAuditData
 {
     public int TotalSessionCount { get; init; }
     public double TotalLiveRateKBPerSec { get; init; }
-    public bool EnumerationSucceeded { get; init; } = true;
+    public bool? EnumerationSucceeded { get; init; }
     public IReadOnlyList<EtwSessionInfo> Sessions { get; init; } = [];
 }
 

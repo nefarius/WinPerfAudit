@@ -44,16 +44,22 @@ internal static class MemoryProbe
         }
 
         bool autoManaged = false;
+        bool pagingConfigurationAvailable = false;
         var configuredPagingFiles = new List<string>();
         try
         {
             using var mm = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management");
             if (mm is not null)
             {
+                pagingConfigurationAvailable = true;
                 if (mm.GetValue("PagingFiles") is string[] pf)
                     configuredPagingFiles.AddRange(pf.Where(x => !string.IsNullOrWhiteSpace(x)));
                 // AutomaticManagedPagefile is stored in PagefileOnOsVolume / PagingFiles containing "?:\pagefile.sys"
                 autoManaged = configuredPagingFiles.Any(p => p.StartsWith(@"?:\pagefile.sys", StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                warnings.Add("PagingFiles registry key was unavailable; pagefile configuration was not observed.");
             }
         }
         catch (Exception ex)
@@ -123,6 +129,7 @@ internal static class MemoryProbe
             CommitLimitMiB = Math.Round(commitLimitMiB, 1),
             SystemCommitAvailable = systemCommitAvailable,
             AutomaticManagedPagefile = autoManaged,
+            PagingConfigurationAvailable = pagingConfigurationAvailable,
             ConfiguredPagingFiles = configuredPagingFiles,
             ActivePagefileSizeMiB = Math.Round(activePagefileMiB, 1),
             MemoryCompressionWorkingSetMiB = Math.Round(memCompWsMiB, 1),

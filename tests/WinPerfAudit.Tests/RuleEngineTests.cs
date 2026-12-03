@@ -38,6 +38,7 @@ public sealed class RuleEngineTests
             CommitUsedMiB = 12465,
             CommitLimitMiB = 15739,
             AutomaticManagedPagefile = false,
+            PagingConfigurationAvailable = true,
             ConfiguredPagingFiles = [],
             ActivePagefileSizeMiB = 0,
             OomEvent2004Count7Days = 12,
@@ -58,6 +59,7 @@ public sealed class RuleEngineTests
         {
             TotalSessionCount = 57,
             TotalLiveRateKBPerSec = 4120.5,
+            EnumerationSucceeded = true,
             Sessions =
             [
                 new EtwSessionInfo
@@ -119,6 +121,7 @@ public sealed class RuleEngineTests
             CommitUsedMiB = 9431,
             CommitLimitMiB = 31610,
             AutomaticManagedPagefile = true,
+            PagingConfigurationAvailable = true,
             ConfiguredPagingFiles = [@"?:\pagefile.sys"],
             ActivePagefileSizeMiB = 15872
         },
@@ -133,7 +136,7 @@ public sealed class RuleEngineTests
             TransitionFaultsPerSec = new CounterStats { Avg = 1200, P50 = 900, Max = 2500, SampleCount = 10 },
             PageReadsPerSec = new CounterStats { Avg = 1.2, P50 = 0.5, Max = 4.0, SampleCount = 10 }
         },
-        Etw = new EtwAuditData { TotalSessionCount = 47, TotalLiveRateKBPerSec = 12.8 },
+        Etw = new EtwAuditData { TotalSessionCount = 47, TotalLiveRateKBPerSec = 12.8, EnumerationSucceeded = true },
         Storage = new StorageAuditData
         {
             FileCreateCloseAvgMs = 1.12,
@@ -161,6 +164,7 @@ public sealed class RuleEngineTests
         {
             TotalSessionCount = 54,
             TotalLiveRateKBPerSec = 2419.2,
+            EnumerationSucceeded = true,
             Sessions =
             [
                 new EtwSessionInfo
@@ -236,6 +240,13 @@ public sealed class RuleEngineTests
         Assert.Equal(100, evaluated.HealthScore);
         Assert.DoesNotContain(evaluated.Findings, f => f.Severity >= Severity.Medium);
         Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-INFO" && f.Severity == Severity.Info);
+    }
+
+    [Fact]
+    public void OmittedPagingConfiguration_DoesNotReportDisabledPagefile()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot());
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "MEM-001");
     }
 
     [Fact]
@@ -443,6 +454,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session(prefix + "_ONE")]
             }
         });
@@ -452,6 +464,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session(prefix + "_TWO")]
             }
         });
@@ -461,6 +474,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session("")]
             }
         });
@@ -480,6 +494,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session(prefix + "-ONE")]
             }
         });
@@ -506,6 +521,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session(name)]
             }
         });
@@ -515,6 +531,7 @@ public sealed class RuleEngineTests
             {
                 TotalSessionCount = 1,
                 TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
                 Sessions = [Session(name.ToUpperInvariant())]
             }
         });
@@ -527,6 +544,49 @@ public sealed class RuleEngineTests
         Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == beforeId);
         Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == afterId);
         Assert.Contains(diff.PersistingFindings, f => f.Id == beforeId);
+    }
+
+    [Fact]
+    public void SanitizeId_ShortNamesWithDistinctPunctuation_AreNotCollapsed()
+    {
+        static EtwSessionInfo Session(string name) => new()
+        {
+            Name = name,
+            LoggerId = 1,
+            BufferSizeKB = 64,
+            LiveRateKBPerSec = 2000,
+            LogFileMode = 0x100
+        };
+
+        var hyphen = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
+                Sessions = [Session("short-name")]
+            }
+        });
+        var underscore = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
+                Sessions = [Session("short_name")]
+            }
+        });
+
+        string hyphenId = Assert.Single(hyphen.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string underscoreId = Assert.Single(underscore.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        Assert.NotEqual(hyphenId, underscoreId);
+
+        var diff = SnapshotDiffer.Compare(hyphen, underscore);
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == hyphenId);
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == underscoreId);
+        Assert.DoesNotContain(diff.PersistingFindings, f => f.Id == hyphenId);
     }
 
     [Fact]

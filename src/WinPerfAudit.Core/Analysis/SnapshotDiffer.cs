@@ -6,7 +6,7 @@ public static class SnapshotDiffer
 {
     public static SnapshotDiff Compare(AuditSnapshot before, AuditSnapshot after, string? beforeLabel = null, string? afterLabel = null)
     {
-        bool etwComparable = before.Etw.EnumerationSucceeded && after.Etw.EnumerationSucceeded;
+        bool etwComparable = before.Etw.EnumerationSucceeded == true && after.Etw.EnumerationSucceeded == true;
 
         var metrics = new List<MetricDelta>
         {
