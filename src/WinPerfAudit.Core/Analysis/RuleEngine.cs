@@ -233,20 +233,23 @@ public static class RuleEngine
                 evidence.Add($"Over-subscribed provider: {p.ProviderName} (Level={p.Level}, KeywordsAny=0x{p.MatchAnyKeyword:X16})");
             }
 
-            var remediation = new List<string>
-            {
-                $"logman query \"{session.Name}\" -ets"
-            };
+            var remediation = new List<string>();
+            if (IsSafeEtwSessionName(session.Name))
+                remediation.Add($"logman query \"{session.Name}\" -ets");
+            else
+                remediation.Add("Inspect ETW sessions with `logman query -ets` (session name was not interpolated because it contains unsafe characters).");
 
-            if (KnownCatalog.KnownTelemetrySessions.TryGetValue(session.Name, out var known))
+            if (IsSafeEtwSessionName(session.Name) && KnownCatalog.KnownTelemetrySessions.TryGetValue(session.Name, out var known))
             {
                 evidence.Add($"Known vendor telemetry owner: {known.Vendor}");
+                evidence.Add($"Related services to inspect (verify ownership before changing start type): {string.Join(", ", known.RelatedServices)}");
                 foreach (var svc in known.RelatedServices)
                 {
-                    remediation.Add($"sc stop \"{svc}\" && sc config \"{svc}\" start= disabled");
+                    if (IsSafeEtwSessionName(svc))
+                        remediation.Add($"sc query \"{svc}\"");
                 }
             }
-            else
+            else if (IsSafeEtwSessionName(session.Name))
             {
                 remediation.Add($"Inspect the owning service/app for '{session.Name}' and narrow provider keywords/level (avoid Win32k/Dwm-Core Level 5 + 0xFFFFFFFFFFFFFFFF).");
                 remediation.Add($"# Temporary stop until reboot: logman stop \"{session.Name}\" -ets");
@@ -491,5 +494,19 @@ public static class RuleEngine
             .ToArray();
         var s = new string(chars).Trim('_');
         return s.Length > 24 ? s[..24] : (s.Length == 0 ? "UNKNOWN" : s);
+    }
+
+    private static bool IsSafeEtwSessionName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 128)
+            return false;
+
+        foreach (char c in name)
+        {
+            if (!(char.IsLetterOrDigit(c) || c is ' ' or '.' or '-' or '_' or '#'))
+                return false;
+        }
+
+        return true;
     }
 }

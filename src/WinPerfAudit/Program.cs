@@ -204,6 +204,11 @@ internal static class Program
             Console.Error.WriteLine("Diff HTML output path must not replace an input snapshot.");
             return 64;
         }
+        if (jsonPath is not null && htmlPath is not null && SamePath(jsonPath, htmlPath))
+        {
+            Console.Error.WriteLine("JSON and HTML output paths must be distinct.");
+            return 64;
+        }
 
         var diff = SnapshotDiffer.Compare(before, after, Path.GetFileName(positional[0]), Path.GetFileName(positional[1]));
         ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: !noColor);

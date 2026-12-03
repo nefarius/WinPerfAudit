@@ -140,4 +140,82 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("Pagefile: System-managed", console);
         Assert.DoesNotContain("Pagefile: NONE", console);
     }
+
+    [Fact]
+    public void HtmlAndConsole_TreatLivePagefileSizeAsActiveEvenWithoutConfigKeys()
+    {
+        var snap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 4096,
+                CommitLimitMiB = 24576,
+                SystemCommitAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 10240
+            }
+        });
+
+        Assert.DoesNotContain(snap.Findings, f => f.Id == "MEM-001");
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+        Assert.Contains("Pagefile 10.00 GiB", html);
+        Assert.DoesNotContain("Pagefile Disabled", html);
+        Assert.DoesNotContain("Pagefile NONE", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Pagefile: 10.00 GiB", console);
+        Assert.DoesNotContain("Pagefile: Disabled", console);
+        Assert.DoesNotContain("Pagefile: NONE", console);
+    }
+
+    [Fact]
+    public void SnapshotDiff_DoesNotTreatFailedEtwEnumerationAsSessionsRemoved()
+    {
+        var before = RuleEngine.Evaluate(RuleEngineTests.CreatePlaycastQaSnapshot());
+        var after = RuleEngine.Evaluate(before with
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                TotalLiveRateKBPerSec = 0,
+                EnumerationSucceeded = false,
+                Sessions = []
+            }
+        });
+
+        var diff = SnapshotDiffer.Compare(before, after, "ok.json", "failed-etw.json");
+
+        Assert.DoesNotContain(diff.EtwChanges, e => e.Status == "Removed");
+        Assert.DoesNotContain(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor");
+        Assert.DoesNotContain(diff.KeyMetrics, m => m.Name == "Active ETW Sessions");
+        Assert.DoesNotContain(diff.KeyMetrics, m => m.Name == "Total Live ETW Idle Rate");
+        Assert.DoesNotContain(diff.ResolvedFindings, f =>
+            f.Category.Equals("ETW Tracing", StringComparison.OrdinalIgnoreCase)
+            || f.Id.StartsWith("ETW-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_PreservesFailedEtwEnumerationFlag()
+    {
+        var original = new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 0,
+                EnumerationSucceeded = false
+            }
+        };
+
+        var json = JsonSerializer.Serialize(original, AuditJsonContext.Default.AuditSnapshot);
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+
+        Assert.NotNull(restored);
+        Assert.False(restored!.Etw.EnumerationSucceeded);
+    }
 }

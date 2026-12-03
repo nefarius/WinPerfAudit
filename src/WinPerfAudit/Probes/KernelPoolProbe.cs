@@ -115,17 +115,12 @@ internal static class KernelPoolProbe
                     if (svc is null)
                         continue;
 
-                    using var instances = svc.OpenSubKey(@"Parameters\Instances") ?? svc.OpenSubKey("Instances");
-                    if (instances is null)
-                        continue;
-
-                    string? altitude = null;
-                    foreach (var instName in instances.GetSubKeyNames())
+                    using var parameterInstances = svc.OpenSubKey(@"Parameters\Instances");
+                    string? altitude = ReadFirstAltitude(parameterInstances);
+                    if (string.IsNullOrWhiteSpace(altitude))
                     {
-                        using var inst = instances.OpenSubKey(instName);
-                        altitude = inst?.GetValue("Altitude")?.ToString();
-                        if (!string.IsNullOrWhiteSpace(altitude))
-                            break;
+                        using var legacyInstances = svc.OpenSubKey("Instances");
+                        altitude = ReadFirstAltitude(legacyInstances);
                     }
 
                     if (!string.IsNullOrWhiteSpace(altitude))
@@ -146,5 +141,21 @@ internal static class KernelPoolProbe
         }
 
         return list.OrderByDescending(m => double.TryParse(m.Altitude, out var a) ? a : 0).ToList();
+    }
+
+    private static string? ReadFirstAltitude(RegistryKey? instances)
+    {
+        if (instances is null)
+            return null;
+
+        foreach (var instName in instances.GetSubKeyNames())
+        {
+            using var inst = instances.OpenSubKey(instName);
+            string? altitude = inst?.GetValue("Altitude")?.ToString();
+            if (!string.IsNullOrWhiteSpace(altitude))
+                return altitude;
+        }
+
+        return null;
     }
 }

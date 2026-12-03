@@ -73,7 +73,7 @@ internal static class WindowedSampler
 
         // Capture t0 snapshots
         var sw = Stopwatch.StartNew();
-        var etwStart = QueryAllEtwSessions(warnings);
+        var etwStart = QueryAllEtwSessions(warnings, out bool etwStartOk);
         var procStart = CaptureProcesses();
 
         int steps = durationSeconds * 2; // 500ms interval
@@ -97,7 +97,7 @@ internal static class WindowedSampler
         }
 
         // Capture t1 snapshots
-        var etwEnd = QueryAllEtwSessions(warnings);
+        var etwEnd = QueryAllEtwSessions(warnings, out bool etwEndOk);
         var procEnd = CaptureProcesses();
         sw.Stop();
         double elapsedSec = Math.Max(0.5, sw.Elapsed.TotalSeconds);
@@ -106,7 +106,7 @@ internal static class WindowedSampler
             Pdh.PdhCloseQuery(hQuery);
 
         var perfData = BuildPerfCounters(pdhCounters);
-        var etwData = BuildEtwAudit(etwStart, etwEnd, elapsedSec, warnings);
+        var etwData = BuildEtwAudit(etwStart, etwEnd, elapsedSec, warnings, etwStartOk && etwEndOk);
         var procData = BuildProcessAudit(procStart, procEnd, elapsedSec);
 
         return (perfData, etwData, procData);
@@ -147,7 +147,7 @@ internal static class WindowedSampler
         };
     }
 
-    private static unsafe Dictionary<uint, RawEtwSession> QueryAllEtwSessions(List<string> warnings)
+    private static unsafe Dictionary<uint, RawEtwSession> QueryAllEtwSessions(List<string> warnings, out bool succeeded)
     {
         const int maxSessions = 128;
         int propsSize = sizeof(EtwNative.EVENT_TRACE_PROPERTIES);
@@ -155,6 +155,7 @@ internal static class WindowedSampler
         int totalPerSession = propsSize + nameBufBytes * 2;
 
         var result = new Dictionary<uint, RawEtwSession>();
+        succeeded = false;
         var ptrs = new IntPtr[maxSessions];
 
         try
@@ -179,6 +180,8 @@ internal static class WindowedSampler
                     warnings.Add($"QueryAllTracesW returned Win32 error {status} (elevated rights required for full ETW telemetry).");
                     return result;
                 }
+
+                succeeded = true;
 
                 for (uint i = 0; i < Math.Min(count, maxSessions); i++)
                 {
@@ -214,7 +217,8 @@ internal static class WindowedSampler
         Dictionary<uint, RawEtwSession> start,
         Dictionary<uint, RawEtwSession> end,
         double elapsedSec,
-        List<string> warnings)
+        List<string> warnings,
+        bool enumerationSucceeded)
     {
         var providerNames = EnumerateProviderNames();
         var providersByLogger = EnumerateProviderSubscriptions(providerNames, warnings);
@@ -255,6 +259,7 @@ internal static class WindowedSampler
         {
             TotalSessionCount = ordered.Count,
             TotalLiveRateKBPerSec = Math.Round(ordered.Sum(x => x.LiveRateKBPerSec), 2),
+            EnumerationSucceeded = enumerationSucceeded,
             Sessions = ordered
         };
     }

@@ -405,6 +405,46 @@ public sealed class RuleEngineTests
         Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-INFO");
     }
 
+    [Fact]
+    public void EtwRemediation_OmitsUnsafeSessionNamesAndDoesNotStopServices()
+    {
+        var unsafeSnap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "evil\"; rm -rf / #",
+                        LoggerId = 9,
+                        BufferSizeKB = 64,
+                        BuffersWrittenEnd = 1000,
+                        LiveRateKBPerSec = 2000,
+                        LogFileMode = 0x100
+                    }
+                ]
+            }
+        });
+
+        var unsafeFinding = Assert.Single(unsafeSnap.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal));
+        string unsafeRemediation = string.Join("\n", unsafeFinding.RemediationCommands);
+        Assert.Contains("unsafe characters", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("rm -rf", unsafeRemediation, StringComparison.Ordinal);
+        Assert.DoesNotContain("logman query \"evil", unsafeRemediation, StringComparison.Ordinal);
+        Assert.DoesNotContain("sc stop", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("start= disabled", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
+
+        var catalogSnap = RuleEngine.Evaluate(CreateBrokenPreFixSnapshot());
+        var catalogFinding = Assert.Single(catalogSnap.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal));
+        string catalogRemediation = string.Join("\n", catalogFinding.RemediationCommands);
+        Assert.Contains("sc query \"IntelCollectorService\"", catalogRemediation, StringComparison.Ordinal);
+        Assert.DoesNotContain("sc stop", catalogRemediation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("start= disabled", catalogRemediation, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(0, 1, 70.0, false)]
     [InlineData(0, 1, 90.0, true)]

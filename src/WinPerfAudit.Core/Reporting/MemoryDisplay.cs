@@ -5,7 +5,9 @@ namespace WinPerfAudit.Core.Reporting;
 internal static class MemoryDisplay
 {
     public static bool PagingFileConfigured(MemoryData m) =>
-        m.AutomaticManagedPagefile || m.ConfiguredPagingFiles.Count > 0;
+        m.AutomaticManagedPagefile
+        || m.ConfiguredPagingFiles.Count > 0
+        || m.ActivePagefileSizeMiB > 0;
 
     public static string PagefileLabel(MemoryData m)
     {

@@ -123,6 +123,7 @@ public sealed record EtwAuditData
 {
     public int TotalSessionCount { get; init; }
     public double TotalLiveRateKBPerSec { get; init; }
+    public bool EnumerationSucceeded { get; init; } = true;
     public IReadOnlyList<EtwSessionInfo> Sessions { get; init; } = [];
 }
 
