@@ -1,3 +1,4 @@
+using System.Text;
 using WinPerfAudit.Core.Models;
 
 namespace WinPerfAudit.Core.Analysis;
@@ -119,7 +120,7 @@ public static class RuleEngine
                 ],
                 RemediationCommands =
                 [
-                    "powershell -NoProfile -Command \"$cs = Get-CimInstance Win32_ComputerSystem; Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true }\"",
+                    PowerShellEncodedCommand("$cs = Get-CimInstance Win32_ComputerSystem; Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true }"),
                     "shutdown /r /t 0"
                 ],
                 RequiresReboot = true
@@ -489,12 +490,30 @@ public static class RuleEngine
 
     private static string SanitizeId(string raw)
     {
+        if (string.IsNullOrWhiteSpace(raw))
+            return "UNKNOWN";
+
         var chars = raw.ToUpperInvariant()
             .Select(c => char.IsLetterOrDigit(c) ? c : '_')
             .ToArray();
         var s = new string(chars).Trim('_');
-        return s.Length > 24 ? s[..24] : (s.Length == 0 ? "UNKNOWN" : s);
+        if (s.Length == 0)
+            return "UNKNOWN";
+        if (s.Length <= 24)
+            return s;
+
+        uint hash = 2166136261;
+        foreach (char c in raw)
+        {
+            hash ^= c;
+            hash *= 16777619;
+        }
+
+        return $"{s[..16]}_{hash:X8}";
     }
+
+    private static string PowerShellEncodedCommand(string script) =>
+        "powershell -NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
 
     private static bool IsSafeEtwSessionName(string name)
     {

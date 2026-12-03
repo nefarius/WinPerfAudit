@@ -1,3 +1,4 @@
+using System.Text;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 using Xunit;
@@ -403,6 +404,75 @@ public sealed class RuleEngineTests
 
         Assert.Contains(evaluated.Findings, f => f.Id == "CPU-BOOST-001");
         Assert.DoesNotContain(evaluated.Findings, f => f.Id == "CPU-BOOST-INFO");
+    }
+
+    [Fact]
+    public void PagefileRemediation_UsesEncodedPowerShellSoVariablesAreNotExpanded()
+    {
+        var evaluated = RuleEngine.Evaluate(CreateBrokenPreFixSnapshot());
+        var mem = Assert.Single(evaluated.Findings, f => f.Id == "MEM-001");
+        string cmd = Assert.Single(mem.RemediationCommands, c => c.Contains("powershell", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Contains("-EncodedCommand", cmd, StringComparison.Ordinal);
+        Assert.DoesNotContain("-Command", cmd, StringComparison.Ordinal);
+        Assert.DoesNotContain("$cs", cmd, StringComparison.Ordinal);
+
+        string token = cmd.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[^1];
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(token));
+        Assert.Contains("$cs", script, StringComparison.Ordinal);
+        Assert.Contains("AutomaticManagedPagefile", script, StringComparison.Ordinal);
+        Assert.Contains("$true", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SanitizeId_DistinguishesSessionsThatShareATruncatedPrefix()
+    {
+        static EtwSessionInfo Session(string name) => new()
+        {
+            Name = name,
+            LoggerId = 1,
+            BufferSizeKB = 64,
+            LiveRateKBPerSec = 2000,
+            LogFileMode = 0x100
+        };
+
+        const string prefix = "ABCDEFGHIJKLMNOPQRSTUVWX";
+        var first = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session(prefix + "_ONE")]
+            }
+        });
+        var second = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session(prefix + "_TWO")]
+            }
+        });
+        var empty = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                Sessions = [Session("")]
+            }
+        });
+
+        string firstId = Assert.Single(first.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string secondId = Assert.Single(second.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        Assert.NotEqual(firstId, secondId);
+        Assert.Contains(empty.Findings, f => f.Id == "ETW-RATE-UNKNOWN");
+
+        var diff = SnapshotDiffer.Compare(first, second);
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == firstId);
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == secondId);
     }
 
     [Fact]

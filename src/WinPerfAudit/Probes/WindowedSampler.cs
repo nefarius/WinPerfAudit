@@ -227,7 +227,7 @@ internal static class WindowedSampler
         bool enumerationSucceeded)
     {
         var providerNames = EnumerateProviderNames();
-        var providersByLogger = EnumerateProviderSubscriptions(providerNames, warnings);
+        var providersByLogger = EnumerateProviderSubscriptions(providerNames, warnings, out bool subscriptionsOk);
 
         var sessions = new List<EtwSessionInfo>();
         foreach (var kv in end)
@@ -265,7 +265,7 @@ internal static class WindowedSampler
         {
             TotalSessionCount = ordered.Count,
             TotalLiveRateKBPerSec = Math.Round(ordered.Sum(x => x.LiveRateKBPerSec), 2),
-            EnumerationSucceeded = enumerationSucceeded,
+            EnumerationSucceeded = enumerationSucceeded && subscriptionsOk,
             Sessions = ordered
         };
     }
@@ -307,21 +307,31 @@ internal static class WindowedSampler
 
     private static unsafe Dictionary<uint, List<EtwProviderSubscription>> EnumerateProviderSubscriptions(
         Dictionary<Guid, string> providerNames,
-        List<string> warnings)
+        List<string> warnings,
+        out bool succeeded)
     {
         var byLogger = new Dictionary<uint, List<EtwProviderSubscription>>();
+        succeeded = false;
+        bool complete = true;
+        int guidFailures = 0;
         try
         {
             uint listSize = 0;
             uint st = EtwNative.EnumerateTraceGuidsEx(EtwNative.TraceGuidQueryList, IntPtr.Zero, 0, IntPtr.Zero, 0, out listSize);
             if (st != EtwNative.ERROR_INSUFFICIENT_BUFFER || listSize == 0)
+            {
+                warnings.Add($"EnumerateTraceGuidsEx list query failed (status {st}); ETW subscription coverage is incomplete.");
                 return byLogger;
+            }
 
             IntPtr listBuf = Marshal.AllocHGlobal((int)listSize);
             try
             {
                 if (EtwNative.EnumerateTraceGuidsEx(EtwNative.TraceGuidQueryList, IntPtr.Zero, 0, listBuf, listSize, out listSize) != EtwNative.ERROR_SUCCESS)
+                {
+                    warnings.Add("EnumerateTraceGuidsEx list query failed; ETW subscription coverage is incomplete.");
                     return byLogger;
+                }
 
                 int guidCount = (int)(listSize / (uint)sizeof(Guid));
                 var guids = (Guid*)listBuf;
@@ -356,7 +366,11 @@ internal static class WindowedSampler
                         }
 
                         if (ret != EtwNative.ERROR_SUCCESS || needed < (uint)sizeof(EtwNative.TRACE_GUID_INFO))
+                        {
+                            guidFailures++;
+                            complete = false;
                             continue;
+                        }
 
                         var guidInfo = (EtwNative.TRACE_GUID_INFO*)infoBuf;
                         if (guidInfo->InstanceCount == 0)
@@ -367,12 +381,19 @@ internal static class WindowedSampler
                         for (uint instIdx = 0; instIdx < guidInfo->InstanceCount; instIdx++)
                         {
                             if (instPtr + sizeof(EtwNative.TRACE_PROVIDER_INSTANCE_INFO) > bufEnd)
+                            {
+                                complete = false;
                                 break;
+                            }
                             var inst = (EtwNative.TRACE_PROVIDER_INSTANCE_INFO*)instPtr;
                             if (inst->EnableCount > 0)
                             {
                                 IntPtr enableBase = instPtr + sizeof(EtwNative.TRACE_PROVIDER_INSTANCE_INFO);
-                                if (enableBase + (long)inst->EnableCount * sizeof(EtwNative.TRACE_ENABLE_INFO) <= bufEnd)
+                                if (enableBase + (long)inst->EnableCount * sizeof(EtwNative.TRACE_ENABLE_INFO) > bufEnd)
+                                {
+                                    complete = false;
+                                }
+                                else
                                 {
                                     var enablePtr = (EtwNative.TRACE_ENABLE_INFO*)enableBase;
                                     for (uint eIdx = 0; eIdx < inst->EnableCount; eIdx++)
@@ -420,6 +441,10 @@ internal static class WindowedSampler
                             instPtr += (int)inst->NextOffset;
                         }
                     }
+
+                    if (guidFailures > 0)
+                        warnings.Add($"EnumerateTraceGuidsEx info query failed for {guidFailures} provider GUID(s); ETW subscription coverage is incomplete.");
+                    succeeded = complete;
                 }
                 finally
                 {
@@ -433,6 +458,7 @@ internal static class WindowedSampler
         }
         catch (Exception ex)
         {
+            succeeded = false;
             warnings.Add($"ETW provider subscription enumeration failed: {ex.Message}");
         }
 
