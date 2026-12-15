@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -38,13 +39,19 @@ jobs:
           fi
 
       - name: Build
-        run: dotnet build src/WinPerfAudit/WinPerfAudit.csproj -c Release
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+        run: dotnet build src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION"
 
       - name: Run unit tests
-        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION"
 
       - name: Pack .NET Tool
-        run: dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -o artifacts/nupkg
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+        run: dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION" -o artifacts/nupkg
 
       - name: Verify package version matches the tag
         env:
@@ -77,6 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -84,10 +92,23 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish NativeAOT (${{ matrix.rid }})
+      - name: Validate version tag
+        id: ver
         shell: pwsh
         run: |
-          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o artifacts/${{ matrix.rid }}
+          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
+            Write-Error "Tag '$($env:GITHUB_REF_NAME)' is not a valid vMAJOR.MINOR.PATCH version."
+            exit 1
+          }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish NativeAOT (${{ matrix.rid }})
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -p:MinVerVersionOverride="$env:PACKAGE_VERSION" -o artifacts/${{ matrix.rid }}
           Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
 
       - uses: actions/upload-artifact@v4
@@ -128,7 +149,7 @@ jobs:
             --skip-duplicate
 
   github-release:
-    needs: [ test-and-pack, publish-windows, publish-nuget ]
+    needs: [ test-and-pack, publish-windows ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
