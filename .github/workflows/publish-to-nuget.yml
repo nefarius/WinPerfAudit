@@ -88,7 +88,11 @@ jobs:
             printf '%s\n' "${packages[@]}"
             exit 1
           fi
-          expected="artifacts/nupkg/Nefarius.Utilities.WinPerfAudit.${PACKAGE_VERSION}.nupkg"
+          package_file_version="${PACKAGE_VERSION}"
+          if [[ "${PACKAGE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.0$ ]]; then
+            package_file_version="${PACKAGE_VERSION%.0}"
+          fi
+          expected="artifacts/nupkg/Nefarius.Utilities.WinPerfAudit.${package_file_version}.nupkg"
           if [[ "${packages[0]}" != "${expected}" ]]; then
             echo "Expected ${expected} but found ${packages[0]}"
             exit 1
