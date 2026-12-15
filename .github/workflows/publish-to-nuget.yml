@@ -28,6 +28,11 @@ jobs:
           if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$ ]]; then
             version="${GITHUB_REF_NAME#v}"
             echo "version=${version}" >> "$GITHUB_OUTPUT"
+            if [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "use_explicit_version=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "use_explicit_version=false" >> "$GITHUB_OUTPUT"
+            fi
             if [[ "${version}" == *-* ]]; then
               echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
             else
@@ -41,17 +46,35 @@ jobs:
       - name: Build
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-        run: dotnet build src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION"
+          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+        run: |
+          version_args=(-p:MinVerVersionOverride="$PACKAGE_VERSION")
+          if [[ "$USE_EXPLICIT_VERSION" == "true" ]]; then
+            version_args=(-p:MinVerSkip=true -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION")
+          fi
+          dotnet build src/WinPerfAudit/WinPerfAudit.csproj -c Release "${version_args[@]}"
 
       - name: Run unit tests
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION"
+          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+        run: |
+          version_args=(-p:MinVerVersionOverride="$PACKAGE_VERSION")
+          if [[ "$USE_EXPLICIT_VERSION" == "true" ]]; then
+            version_args=(-p:MinVerSkip=true -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION")
+          fi
+          dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release "${version_args[@]}"
 
       - name: Pack .NET Tool
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-        run: dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -p:MinVerVersionOverride="$PACKAGE_VERSION" -o artifacts/nupkg
+          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+        run: |
+          version_args=(-p:MinVerVersionOverride="$PACKAGE_VERSION")
+          if [[ "$USE_EXPLICIT_VERSION" == "true" ]]; then
+            version_args=(-p:MinVerSkip=true -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION")
+          fi
+          dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release "${version_args[@]}" -o artifacts/nupkg
 
       - name: Verify package version matches the tag
         env:
@@ -102,13 +125,27 @@ jobs:
           }
           $version = $env:GITHUB_REF_NAME.Substring(1)
           "version=$version" >> $env:GITHUB_OUTPUT
+          if ($version -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') {
+            "use_explicit_version=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "use_explicit_version=false" >> $env:GITHUB_OUTPUT
+          }
 
       - name: Publish NativeAOT (${{ matrix.rid }})
         shell: pwsh
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
         run: |
-          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -p:MinVerVersionOverride="$env:PACKAGE_VERSION" -o artifacts/${{ matrix.rid }}
+          $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
+          if ($env:USE_EXPLICIT_VERSION -eq 'true') {
+            $versionArgs = @(
+              '-p:MinVerSkip=true'
+              "-p:Version=$env:PACKAGE_VERSION"
+              "-p:PackageVersion=$env:PACKAGE_VERSION"
+            )
+          }
+          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true @versionArgs -o artifacts/${{ matrix.rid }}
           Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
 
       - uses: actions/upload-artifact@v4
