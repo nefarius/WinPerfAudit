@@ -101,7 +101,7 @@ jobs:
             exit 1
           }
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Publish NativeAOT (${{ matrix.rid }})
         shell: pwsh
