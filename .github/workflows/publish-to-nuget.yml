@@ -7,9 +7,6 @@ on:
 jobs:
   test-and-pack:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write
     outputs:
       version: ${{ steps.ver.outputs.version }}
       is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
@@ -74,9 +71,6 @@ jobs:
 
   publish-windows:
     runs-on: windows-latest
-    permissions:
-      contents: read
-      actions: write
     strategy:
       matrix:
         rid: [ win-x64, win-arm64 ]
