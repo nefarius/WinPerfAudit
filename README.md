@@ -21,10 +21,10 @@ Download `winperf-audit-win-x64.exe` or `winperf-audit-win-arm64.exe` from [GitH
 
 ```powershell
 # Install globally
-dotnet tool install --global WinPerfAudit
+dotnet tool install --global Nefarius.Utilities.WinPerfAudit
 
 # Or run one-shot without installing (.NET 10+)
-dnx WinPerfAudit audit
+dnx Nefarius.Utilities.WinPerfAudit audit
 ```
 
 ## Usage
