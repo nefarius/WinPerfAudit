@@ -42,7 +42,8 @@ internal static class CpuBoostProbe
             };
         }
 
-        double nominalMHz = ReadNominalMHz();
+        double fallbackNominalMHz = ReadNominalMHz();
+        var group0MaxMhzByLp = ReadGroup0MaxMhzByLp();
         var cpuSets = EnumerateCpuSets();
         if (cpuSets.Count == 0)
         {
@@ -55,6 +56,7 @@ internal static class CpuBoostProbe
         }
 
         var classes = cpuSets
+            .Select(c => new CpuBoostCandidate(c.Id, c.Group, c.LogicalProcessorIndex, c.EfficiencyClass, c.SchedulingClass, c.IsParked))
             .GroupBy(c => c.EfficiencyClass)
             .OrderByDescending(g => g.Key)
             .ToList();
@@ -65,6 +67,7 @@ internal static class CpuBoostProbe
         for (int idx = 0; idx < classes.Count; idx++)
         {
             var grp = classes[idx];
+            var orderedCandidates = CpuBoostPolicy.OrderCandidatesForBoostProbe(grp);
             string label = classes.Count == 1
                 ? "All Cores"
                 : idx == 0 ? $"P-Core (Class {grp.Key})"
@@ -72,11 +75,11 @@ internal static class CpuBoostProbe
                 : $"E-Core (Class {grp.Key})";
 
             PinMeasureResult? measured = null;
-            Kernel32.SYSTEM_CPU_SET_INFORMATION_HEADER? used = null;
+            CpuBoostCandidate? used = null;
             string? lastError = null;
             const int maxAttemptsPerClass = 4;
             int attempts = 0;
-            foreach (var candidate in grp)
+            foreach (var candidate in orderedCandidates)
             {
                 if (!IsInsideProcessAffinity(candidate))
                     continue;
@@ -84,7 +87,7 @@ internal static class CpuBoostProbe
                     break;
 
                 attempts++;
-                var attempt = MeasurePinnedCore(candidate.Id, candidate.Group, candidate.LogicalProcessorIndex);
+                var attempt = MeasurePinnedCore(candidate.Group, candidate.LogicalProcessorIndex);
                 if (attempt.Available)
                 {
                     measured = attempt;
@@ -97,14 +100,16 @@ internal static class CpuBoostProbe
 
             if (measured is null || used is null)
             {
+                var first = orderedCandidates[0];
+                double coreNominalMHz = CpuBoostPolicy.ResolveCoreNominalMHz(first.Group, first.LogicalProcessorIndex, group0MaxMhzByLp, fallbackNominalMHz);
                 warnings.Add($"CPU boost probe for {label} unavailable: {lastError ?? "no eligible logical processor"}");
                 results.Add(new EfficiencyClassBoostResult
                 {
                     EfficiencyClass = grp.Key,
                     Label = label,
-                    LogicalCoreCount = grp.Count(),
-                    TestedCoreIndex = grp.First().LogicalProcessorIndex,
-                    NominalMHz = Math.Round(nominalMHz, 0),
+                    LogicalCoreCount = orderedCandidates.Count,
+                    TestedCoreIndex = first.LogicalProcessorIndex,
+                    NominalMHz = Math.Round(coreNominalMHz, 0),
                     MeasurementAvailable = false,
                     BoostVerified = false
                 });
@@ -113,22 +118,23 @@ internal static class CpuBoostProbe
 
             var measure = measured.Value;
             var rep = used.Value;
+            double repNominalMHz = CpuBoostPolicy.ResolveCoreNominalMHz(rep.Group, rep.LogicalProcessorIndex, group0MaxMhzByLp, fallbackNominalMHz);
             if (measure.IdleLimitPct > 0 && (minIdleLimit is null || measure.IdleLimitPct < minIdleLimit.Value))
                 minIdleLimit = measure.IdleLimitPct;
 
-            double estMHz = nominalMHz * (measure.LoadedPerfPct / 100.0);
+            double estMHz = repNominalMHz * (measure.LoadedPerfPct / 100.0);
             bool boostOk = CpuBoostPolicy.IsBoostVerified(measure.LoadedPerfPct, idx, classes.Count);
 
             results.Add(new EfficiencyClassBoostResult
             {
                 EfficiencyClass = grp.Key,
                 Label = label,
-                LogicalCoreCount = grp.Count(),
+                LogicalCoreCount = orderedCandidates.Count,
                 TestedCoreIndex = rep.LogicalProcessorIndex,
                 IdlePerfLimitPercent = Math.Round(measure.IdleLimitPct, 1),
                 LoadedPerfPercent = Math.Round(measure.LoadedPerfPct, 1),
                 EstimatedLoadedMHz = Math.Round(estMHz, 0),
-                NominalMHz = Math.Round(nominalMHz, 0),
+                NominalMHz = Math.Round(repNominalMHz, 0),
                 MeasurementAvailable = true,
                 BoostVerified = boostOk
             });
@@ -175,8 +181,11 @@ internal static class CpuBoostProbe
         return list;
     }
 
-    private static PinMeasureResult MeasurePinnedCore(uint cpuSetId, ushort group, byte lpIndex)
+    private static unsafe PinMeasureResult MeasurePinnedCore(ushort group, byte lpIndex)
     {
+        if (lpIndex >= (byte)(nuint.Size * 8))
+            return new PinMeasureResult(false, 0, 0, $"Logical processor index {lpIndex} exceeds native affinity mask width ({nuint.Size * 8} bits)");
+
         string instance = $"{group},{lpIndex}";
 
         if (Pdh.PdhOpenQueryW(null, 0, out IntPtr hQuery) != Pdh.ERROR_SUCCESS)
@@ -200,56 +209,74 @@ internal static class CpuBoostProbe
                 idleLimit = limVal.DoubleValue;
             }
 
-            int placedGroup = -1;
-            int placedNumber = -1;
             int pinState = 0; // 0 = pending, 1 = placed, -1 = failed
+            int pinErrorCode = 0;
             using var cts = new CancellationTokenSource();
             var spinner = new Thread(() =>
             {
-                uint id = cpuSetId;
-                if (!Kernel32.SetThreadSelectedCpuSets(Kernel32.GetCurrentThread(), ref id, 1))
+                IntPtr threadHandle = Kernel32.GetCurrentThread();
+
+                // Opt the measurement spinner out of Windows EcoQoS/power throttling so
+                // background or E-core-pinned threads measure true silicon boost capability.
+                var throttling = new Kernel32.THREAD_POWER_THROTTLING_STATE
                 {
+                    Version = Kernel32.THREAD_POWER_THROTTLING_CURRENT_VERSION,
+                    ControlMask = Kernel32.THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+                    StateMask = 0
+                };
+                Kernel32.SetThreadInformation(
+                    threadHandle,
+                    Kernel32.ThreadPowerThrottling,
+                    in throttling,
+                    (uint)sizeof(Kernel32.THREAD_POWER_THROTTLING_STATE));
+
+                // Use hard per-group affinity instead of soft CPU Sets so Windows unparks
+                // idle E-cores / LP E-cores instead of keeping the spinner on an unparked P-core.
+                var targetAffinity = new Kernel32.GROUP_AFFINITY
+                {
+                    Group = group,
+                    Mask = (nuint)1 << lpIndex
+                };
+                if (!Kernel32.SetThreadGroupAffinity(threadHandle, in targetAffinity, out var previousAffinity))
+                {
+                    Volatile.Write(ref pinErrorCode, Marshal.GetLastWin32Error());
                     Volatile.Write(ref pinState, -1);
                     return;
                 }
 
-                uint assigned = 0;
-                if (!Kernel32.GetThreadSelectedCpuSets(Kernel32.GetCurrentThread(), ref assigned, 1, out uint returned)
-                    || returned == 0
-                    || assigned != cpuSetId)
+                try
                 {
-                    Volatile.Write(ref pinState, -1);
-                    return;
-                }
-
-                var sw = Stopwatch.StartNew();
-                Kernel32.PROCESSOR_NUMBER pn;
-                do
-                {
-                    Thread.SpinWait(50_000);
-                    Kernel32.GetCurrentProcessorNumberEx(out pn);
-                    if (pn.Group == group && pn.Number == lpIndex)
+                    var sw = Stopwatch.StartNew();
+                    Kernel32.PROCESSOR_NUMBER pn;
+                    do
                     {
-                        Volatile.Write(ref placedGroup, pn.Group);
-                        Volatile.Write(ref placedNumber, pn.Number);
-                        Volatile.Write(ref pinState, 1);
-                        break;
+                        Kernel32.GetCurrentProcessorNumberEx(out pn);
+                        if (pn.Group == group && pn.Number == lpIndex)
+                        {
+                            Volatile.Write(ref pinState, 1);
+                            break;
+                        }
+                        Thread.Yield();
+                    } while (sw.ElapsedMilliseconds < 250 && !cts.IsCancellationRequested);
+
+                    if (Volatile.Read(ref pinState) != 1)
+                    {
+                        Volatile.Write(ref pinState, -1);
+                        return;
                     }
-                } while (sw.ElapsedMilliseconds < 250 && !cts.IsCancellationRequested);
 
-                if (Volatile.Read(ref pinState) != 1)
-                {
-                    Volatile.Write(ref pinState, -1);
-                    return;
+                    double x = 1.0001;
+                    while (!cts.IsCancellationRequested)
+                    {
+                        for (int k = 0; k < 50_000; k++)
+                            x = Math.Sqrt(x * x + 1.0);
+                    }
+                    GC.KeepAlive(x);
                 }
-
-                double x = 1.0001;
-                while (!cts.IsCancellationRequested)
+                finally
                 {
-                    for (int k = 0; k < 50_000; k++)
-                        x = Math.Sqrt(x * x + 1.0);
+                    Kernel32.SetThreadGroupAffinity(threadHandle, in previousAffinity, out _);
                 }
-                GC.KeepAlive(x);
             })
             {
                 IsBackground = true
@@ -263,7 +290,13 @@ internal static class CpuBoostProbe
                     Thread.Sleep(10);
 
                 if (Volatile.Read(ref pinState) != 1)
-                    return new PinMeasureResult(false, 0, 0, $"Could not pin worker to CPU set {cpuSetId} (group {group} LP {lpIndex})");
+                {
+                    int err = Volatile.Read(ref pinErrorCode);
+                    string reason = err != 0
+                        ? $"SetThreadGroupAffinity failed for group {group} LP {lpIndex} (Win32 error {err})"
+                        : $"Could not pin worker to group {group} LP {lpIndex}";
+                    return new PinMeasureResult(false, 0, 0, reason);
+                }
 
                 // Discard the idle-to-load interval; only subsequent samples are loaded measurements.
                 if (Pdh.PdhCollectQueryData(hQuery) != Pdh.ERROR_SUCCESS)
@@ -302,7 +335,7 @@ internal static class CpuBoostProbe
         }
     }
 
-    private static bool IsInsideProcessAffinity(in Kernel32.SYSTEM_CPU_SET_INFORMATION_HEADER cpuSet)
+    private static bool IsInsideProcessAffinity(in CpuBoostCandidate cpuSet)
     {
         if (!Kernel32.GetProcessAffinityMask(Kernel32.GetCurrentProcess(), out nuint processMask, out _)
             || processMask == 0
@@ -314,6 +347,45 @@ internal static class CpuBoostProbe
 
         nuint bit = (nuint)1 << cpuSet.LogicalProcessorIndex;
         return (processMask & bit) != 0;
+    }
+
+    private static unsafe Dictionary<uint, uint> ReadGroup0MaxMhzByLp()
+    {
+        var map = new Dictionary<uint, uint>();
+        // CallNtPowerInformation(ProcessorInformation) queries the calling process's active
+        // processor group, so only map directly to group 0 on single-group systems.
+        if (Kernel32.GetActiveProcessorGroupCount() != 1)
+            return map;
+
+        uint lpCount = Kernel32.GetActiveProcessorCount(0);
+        if (lpCount == 0 || lpCount > 64)
+            return map;
+
+        int entrySize = sizeof(PowrProf.PROCESSOR_POWER_INFORMATION);
+        uint byteLen = (uint)(lpCount * (uint)entrySize);
+        IntPtr buf = Marshal.AllocHGlobal((int)byteLen);
+        try
+        {
+            if (PowrProf.CallNtPowerInformation(PowrProf.ProcessorInformation, IntPtr.Zero, 0, buf, byteLen) != 0)
+                return map;
+
+            var entries = (PowrProf.PROCESSOR_POWER_INFORMATION*)buf;
+            for (uint i = 0; i < lpCount; i++)
+            {
+                if (entries[i].MaxMhz > 0)
+                    map[entries[i].Number] = entries[i].MaxMhz;
+            }
+        }
+        catch
+        {
+            // Fall back cleanly to registry ~MHz
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+
+        return map;
     }
 
     private static double ReadNominalMHz()

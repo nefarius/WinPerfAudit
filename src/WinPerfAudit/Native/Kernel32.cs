@@ -5,6 +5,9 @@ namespace WinPerfAudit.Native;
 internal static partial class Kernel32
 {
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    public const int ThreadPowerThrottling = 4;
+    public const uint THREAD_POWER_THROTTLING_CURRENT_VERSION = 1;
+    public const uint THREAD_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MEMORYSTATUSEX
@@ -49,6 +52,24 @@ internal static partial class Kernel32
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct GROUP_AFFINITY
+    {
+        public nuint Mask;
+        public ushort Group;
+        public ushort Reserved0;
+        public ushort Reserved1;
+        public ushort Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct THREAD_POWER_THROTTLING_STATE
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct SYSTEM_CPU_SET_INFORMATION_HEADER
     {
         public uint Size;
@@ -61,8 +82,12 @@ internal static partial class Kernel32
         public byte NumaNodeIndex;
         public byte EfficiencyClass;
         public byte AllFlags;
-        public uint Reserved;
+        public byte SchedulingClass;
+        public byte Reserved1;
+        public ushort Reserved2;
         public ulong AllocationTag;
+
+        public readonly bool IsParked => (AllFlags & 0x01) != 0;
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -122,20 +147,26 @@ internal static partial class Kernel32
         IntPtr Process,
         uint Flags);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool SetThreadSelectedCpuSets(
-        IntPtr Thread,
-        ref uint CpuSetIds,
-        uint CpuSetIdCount);
+    [LibraryImport("kernel32.dll")]
+    public static partial uint GetActiveProcessorCount(ushort GroupNumber);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial ushort GetActiveProcessorGroupCount();
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static partial bool GetThreadSelectedCpuSets(
-        IntPtr Thread,
-        ref uint CpuSetIds,
-        uint CpuSetIdCount,
-        out uint ReturnCount);
+    public static partial bool SetThreadGroupAffinity(
+        IntPtr hThread,
+        in GROUP_AFFINITY GroupAffinity,
+        out GROUP_AFFINITY PreviousGroupAffinity);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetThreadInformation(
+        IntPtr hThread,
+        int ThreadInformationClass,
+        in THREAD_POWER_THROTTLING_STATE ThreadInformation,
+        uint ThreadInformationSize);
 
     [LibraryImport("kernel32.dll")]
     public static partial void GetCurrentProcessorNumberEx(out PROCESSOR_NUMBER ProcNumber);
