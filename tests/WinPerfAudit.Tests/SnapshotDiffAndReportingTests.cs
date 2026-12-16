@@ -33,7 +33,7 @@ public sealed class SnapshotDiffAndReportingTests
         var diff = SnapshotDiffer.Compare(baseline, qa, "baseline.json", "playcast-qa.json");
 
         Assert.True(diff.HealthScoreDelta < 0);
-        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-PLAYCASTSLEEPMONITOR");
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-SES-PLAYCASTSLEEPMONITOR");
         Assert.Contains(diff.IntroducedFindings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
         Assert.Contains(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor" && e.Status == "Added");
     }
@@ -336,6 +336,51 @@ public sealed class SnapshotDiffAndReportingTests
         using var writer = new StringWriter();
         ConsoleRenderer.RenderDiff(diff, writer, useColor: false);
         Assert.Contains("Paging comparison skipped", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotDiff_DoesNotTreatUnevaluableCommitAsResolvedPagefileFinding()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(after.Findings, f => f.Id == "MEM-001");
+
+        var diff = SnapshotDiffer.Compare(before, after, "measured-commit.json", "unmeasured-commit.json");
+        Assert.False(diff.PagingComparisonComplete);
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
     }
 
     [Fact]

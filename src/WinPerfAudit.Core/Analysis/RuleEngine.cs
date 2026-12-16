@@ -274,7 +274,7 @@ public static class RuleEngine
 
             findings.Add(new AuditFinding
             {
-                Id = $"ETW-{SanitizeId(session.Name)}",
+                Id = $"ETW-SES-{SanitizeId(session.Name)}",
                 Severity = severity,
                 Category = "ETW Tracing",
                 Title = highRate
@@ -334,7 +334,7 @@ public static class RuleEngine
 
         if (p.MatchAllKeyword != 0)
         {
-            if ((p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
+            if (p.MatchAnyKeyword != 0 && (p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
                 return false;
 
             if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)

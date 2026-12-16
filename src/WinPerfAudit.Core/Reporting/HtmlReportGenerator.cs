@@ -194,7 +194,7 @@ public static class HtmlReportGenerator
         if (!d.EtwComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>ETW session comparison skipped because enumeration failed on one or both snapshots. Health scores exclude ETW findings so a failed query cannot look like remediation.</p></div>");
         if (!d.PagingComparisonComplete)
-            sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration was not observed on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
+            sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
 
         sb.AppendLine("<div class=\"card\"><h3>Key Metric Deltas</h3><table><thead><tr><th>Metric</th><th class=\"num\">Before</th><th class=\"num\">After</th><th class=\"num\">Delta</th><th>Status</th></tr></thead><tbody>");
         foreach (var m in d.KeyMetrics)

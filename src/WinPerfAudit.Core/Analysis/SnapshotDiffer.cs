@@ -10,7 +10,10 @@ public static class SnapshotDiffer
             && after.Etw.EnumerationSucceeded == true
             && before.Etw.Sessions is not null
             && after.Etw.Sessions is not null;
-        bool pagingComparable = before.Memory.PagingConfigurationAvailable && after.Memory.PagingConfigurationAvailable;
+        static bool Mem001Comparable(MemoryData memory) =>
+            memory.PagingConfigurationAvailable && memory.SystemCommitAvailable;
+
+        bool pagingComparable = Mem001Comparable(before.Memory) && Mem001Comparable(after.Memory);
 
         var metrics = new List<MetricDelta>
         {

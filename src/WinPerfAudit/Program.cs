@@ -241,7 +241,7 @@ internal static class Program
         if (!diff.EtwComparisonComplete)
             Console.Error.WriteLine("ETW session comparison skipped because enumeration failed on one or both snapshots.");
         if (!diff.PagingComparisonComplete)
-            Console.Error.WriteLine("Paging comparison skipped because configuration was not observed on one or both snapshots.");
+            Console.Error.WriteLine("Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots.");
 
         return !diff.EtwComparisonComplete
             || !diff.PagingComparisonComplete
