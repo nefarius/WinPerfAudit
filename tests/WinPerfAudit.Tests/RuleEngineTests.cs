@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
@@ -1101,7 +1102,8 @@ public sealed class RuleEngineTests
             }
         });
         var poolOnlyFinding = Assert.Single(poolOnly.Findings, f => f.Id == "ETW-003");
-        Assert.Contains("kernel buffer pool (148.1 MiB EtwB)", poolOnlyFinding.Title, StringComparison.Ordinal);
+        string expectedPoolMiB = 148.1.ToString("F1", CultureInfo.CurrentCulture);
+        Assert.Contains($"kernel buffer pool ({expectedPoolMiB} MiB EtwB)", poolOnlyFinding.Title, StringComparison.Ordinal);
         Assert.Contains("buffer allocations", poolOnlyFinding.Summary, StringComparison.Ordinal);
         Assert.DoesNotContain("concurrent ETW sessions", poolOnlyFinding.Summary, StringComparison.Ordinal);
 
