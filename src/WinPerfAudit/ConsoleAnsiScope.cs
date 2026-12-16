@@ -71,14 +71,14 @@ internal readonly struct ConsoleAnsiScope : IDisposable
         if (!Kernel32.GetConsoleMode(handle, out uint originalMode))
             return default;
 
-        uint vt = Kernel32.ENABLE_VIRTUAL_TERMINAL_PROCESSING;
-        if ((originalMode & vt) != 0)
+        uint required = Kernel32.REQUIRED_ANSI_OUTPUT_MODE;
+        if ((originalMode & required) == required)
             return new ConsoleAnsiScope(useColor: true, restore: false, handle, originalMode);
 
-        if (!Kernel32.SetConsoleMode(handle, originalMode | vt))
+        if (!Kernel32.SetConsoleMode(handle, originalMode | required))
             return default;
 
-        if (!Kernel32.GetConsoleMode(handle, out uint updatedMode) || (updatedMode & vt) == 0)
+        if (!Kernel32.GetConsoleMode(handle, out uint updatedMode) || (updatedMode & required) != required)
         {
             Kernel32.SetConsoleMode(handle, originalMode);
             return default;

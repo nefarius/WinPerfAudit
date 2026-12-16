@@ -859,6 +859,56 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
+    public void ConsoleRenderer_ReplacesTerminalControlsInReportText()
+    {
+        const string injected = "\u001b[2J\u001b[Hsession";
+        var snap = new AuditSnapshot
+        {
+            System = new SystemInfoData { MachineName = injected, CpuName = "cpu\u009b31m" },
+            Findings =
+            [
+                new AuditFinding
+                {
+                    Id = "ETW-SES-X",
+                    Severity = Severity.High,
+                    Title = $"Runaway idle ETW session '{injected}'",
+                    Summary = "ETW session '\u007f' is streaming.",
+                    Evidence = ["Session: '\u0007'"]
+                }
+            ]
+        };
+
+        using var auditWriter = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, auditWriter, useColor: true);
+        string audit = auditWriter.ToString();
+        Assert.Contains("?[2J?[Hsession", audit, StringComparison.Ordinal);
+        Assert.Contains("cpu?31m", audit, StringComparison.Ordinal);
+        Assert.Contains("ETW session '?' is streaming.", audit, StringComparison.Ordinal);
+        Assert.Contains("Session: '?'", audit, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b[2J", audit, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u009b", audit, StringComparison.Ordinal);
+
+        var diff = new SnapshotDiff
+        {
+            BeforeLabel = "before.json",
+            AfterLabel = "after\u001b[0m.json",
+            EtwChanges = [new EtwSessionDelta(injected, "Added", 0, 12, 0, 1)],
+            IntroducedFindings =
+            [
+                new AuditFinding { Id = "ETW-SES-X", Severity = Severity.High, Title = $"Runaway '{injected}'" }
+            ]
+        };
+
+        using var diffWriter = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, diffWriter, useColor: true);
+        string rendered = diffWriter.ToString();
+        Assert.Contains("?[2J?[Hsession", rendered, StringComparison.Ordinal);
+        Assert.Contains("after?[0m.json", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b[2J", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b[0m.json", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void HtmlReport_ShowsAllocatedBuffersAndDashForLegacySessions()
     {
         var html = HtmlReportGenerator.GenerateAuditHtml(new AuditSnapshot
