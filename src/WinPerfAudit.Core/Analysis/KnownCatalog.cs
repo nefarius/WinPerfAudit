@@ -19,9 +19,8 @@ public static class KnownCatalog
         [KernelMemoryProvider] = "Microsoft-Windows-Kernel-Memory",
         [DxgKrnlProvider] = "Microsoft-Windows-DxgKrnl",
         [NtKernelTraceProvider] = "Windows Kernel Trace",
-        [new Guid("783ACA0A-790E-4D7F-8451-AA850511C6B9")] = "Microsoft-Windows-DXGI",
-        [new Guid("783ACA0A-790E-4D7F-8451-AA850511C6BA")] = "Microsoft-Windows-D3D9",
-        [new Guid("2A6B8F4C-8C78-4C46-9D37-3B9A6E8A2E52")] = "Microsoft-Windows-Kernel-File",
+        [new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9")] = "Microsoft-Windows-DXGI",
+        [new Guid("783ACA0A-790E-4D7F-8451-AA850511C6B9")] = "Microsoft-Windows-D3D9",
         [new Guid("EDD08927-9CC4-4E65-B970-C2560FB5C289")] = "Microsoft-Windows-Kernel-File",
         [new Guid("7DD42A49-5329-4832-8DFD-43D979153A88")] = "Microsoft-Windows-Kernel-Network",
         [new Guid("C7BDE69A-E1E0-4177-B6EF-283AD1525271")] = "Microsoft-Windows-Kernel-Disk"
