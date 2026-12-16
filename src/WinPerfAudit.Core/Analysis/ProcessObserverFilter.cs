@@ -69,6 +69,24 @@ public static class ProcessObserverFilter
     /// Determines which resolved observer PIDs still refer to the same process instance at sample end,
     /// preventing exclusion if a launcher exited mid-window and its PID was recycled.
     /// </summary>
+    /// <summary>
+    /// Launcher ancestors that were still present at sample end and excluded from PROC-* reporting.
+    /// </summary>
+    public static int CountReportingLauncherAncestors(
+        IEnumerable<int> activeExcluded,
+        int selfPid,
+        IReadOnlySet<int> presentAtSampleEnd)
+    {
+        int count = 0;
+        foreach (int pid in activeExcluded)
+        {
+            if (pid != selfPid && presentAtSampleEnd.Contains(pid))
+                count++;
+        }
+
+        return count;
+    }
+
     public static HashSet<int> FilterActiveExcludedPids(
         int selfPid,
         IReadOnlyDictionary<int, long> resolvedObservers,

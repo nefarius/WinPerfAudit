@@ -650,7 +650,11 @@ internal static class WindowedSampler
             pid => end.TryGetValue(pid, out var sample) ? sample.CreationTimeTicks : null);
 
         var reported = samples.Where(x => !activeExcluded.Contains(x.Pid)).ToList();
-        int launcherAncestorCount = activeExcluded.Count(pid => pid != selfPid);
+        var presentAtSampleEnd = end.Keys.ToHashSet();
+        int launcherAncestorCount = ProcessObserverFilter.CountReportingLauncherAncestors(
+            activeExcluded,
+            selfPid,
+            presentAtSampleEnd);
 
         return new ProcessAuditData
         {

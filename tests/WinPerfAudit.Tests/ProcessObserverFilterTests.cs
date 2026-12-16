@@ -179,6 +179,18 @@ public sealed class ProcessObserverFilterTests
     }
 
     [Fact]
+    public void CountReportingLauncherAncestors_OnlyCountsLaunchersPresentAtSampleEnd()
+    {
+        var activeExcluded = new HashSet<int> { 26884, 13036 };
+        var endSamplePids = new HashSet<int> { 26884 };
+
+        Assert.Equal(0, ProcessObserverFilter.CountReportingLauncherAncestors(activeExcluded, 26884, endSamplePids));
+
+        endSamplePids.Add(13036);
+        Assert.Equal(1, ProcessObserverFilter.CountReportingLauncherAncestors(activeExcluded, 26884, endSamplePids));
+    }
+
+    [Fact]
     public void FilterActiveExcludedPids_DropsRecycledLauncherPidAtSampleEnd()
     {
         var resolved = new Dictionary<int, long>
