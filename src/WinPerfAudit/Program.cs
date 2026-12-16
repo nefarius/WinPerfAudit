@@ -71,7 +71,7 @@ internal static class Program
         int duration = 5;
         bool verifyBoost = false;
         bool skipHtml = false;
-        bool noColor = Console.IsOutputRedirected;
+        bool noColorFlag = false;
         string? jsonPath = null;
         string? htmlPath = null;
 
@@ -95,7 +95,7 @@ internal static class Program
                     skipHtml = true;
                     break;
                 case "--no-color":
-                    noColor = true;
+                    noColorFlag = true;
                     break;
                 case "--help" or "-h":
                     PrintUsage();
@@ -137,7 +137,8 @@ internal static class Program
         };
 
         var evaluated = RuleEngine.Evaluate(rawSnapshot);
-        ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: !noColor);
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+            ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor);
 
         string stamp = $"{LimitDefaultFilenameHostToken(SanitizeFileToken(sysInfo.MachineName))}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
         jsonPath ??= $"winperf-audit_{stamp}.json";
@@ -181,7 +182,7 @@ internal static class Program
         var positional = new List<string>();
         string? htmlPath = null;
         string? jsonPath = null;
-        bool noColor = Console.IsOutputRedirected;
+        bool noColorFlag = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -194,7 +195,7 @@ internal static class Program
                     jsonPath = args[++i];
                     break;
                 case "--no-color":
-                    noColor = true;
+                    noColorFlag = true;
                     break;
                 default:
                     if (!args[i].StartsWith('-'))
@@ -233,7 +234,8 @@ internal static class Program
         }
 
         var diff = SnapshotDiffer.Compare(before, after, Path.GetFileName(positional[0]), Path.GetFileName(positional[1]));
-        ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: !noColor);
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+            ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
 
         if (jsonPath is not null)
         {
