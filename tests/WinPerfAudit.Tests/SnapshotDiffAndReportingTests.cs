@@ -33,7 +33,7 @@ public sealed class SnapshotDiffAndReportingTests
         var diff = SnapshotDiffer.Compare(baseline, qa, "baseline.json", "playcast-qa.json");
 
         Assert.True(diff.HealthScoreDelta < 0);
-        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-RATE-PLAYCASTSLEEPMONITOR");
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "ETW-PLAYCASTSLEEPMONITOR");
         Assert.Contains(diff.IntroducedFindings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
         Assert.Contains(diff.EtwChanges, e => e.SessionName == "PlaycastSleepMonitor" && e.Status == "Added");
     }

@@ -228,7 +228,7 @@ public sealed class RuleEngineTests
         Assert.Contains(evaluated.Findings, f => f.Id == "MEM-003" && f.Severity == Severity.High);
         Assert.Contains(evaluated.Findings, f => f.Id == "MEM-004" && f.Severity == Severity.Critical);
         Assert.Contains(evaluated.Findings, f => f.Id == "CPU-001" && f.Severity == Severity.Critical);
-        Assert.Contains(evaluated.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal) && f.Severity == Severity.Critical);
+        Assert.Contains(evaluated.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal) && f.Severity == Severity.Critical);
         Assert.Contains(evaluated.Findings, f => f.Id == "STOR-001" && f.Severity == Severity.Medium);
     }
 
@@ -305,7 +305,8 @@ public sealed class RuleEngineTests
                 }
             });
 
-            Assert.DoesNotContain(evaluated.Findings, f => f.Id.StartsWith("ETW-SUB-", StringComparison.Ordinal));
+            Assert.DoesNotContain(evaluated.Findings, f =>
+                f.Category == "ETW Tracing" && !f.Id.Equals("ETW-003", StringComparison.Ordinal));
         }
     }
 
@@ -315,7 +316,7 @@ public sealed class RuleEngineTests
         var evaluated = RuleEngine.Evaluate(CreatePlaycastQaSnapshot());
 
         Assert.Contains(evaluated.Findings, f =>
-            f.Id == "ETW-RATE-PLAYCASTSLEEPMONITOR" &&
+            f.Id == "ETW-PLAYCASTSLEEPMONITOR" &&
             f.Severity == Severity.Critical &&
             f.Summary.Contains("Microsoft-Windows-Win32k", StringComparison.Ordinal));
 
@@ -539,10 +540,10 @@ public sealed class RuleEngineTests
             }
         });
 
-        string firstId = Assert.Single(first.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
-        string secondId = Assert.Single(second.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string firstId = Assert.Single(first.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
+        string secondId = Assert.Single(second.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
         Assert.NotEqual(firstId, secondId);
-        Assert.Contains(empty.Findings, f => f.Id == "ETW-RATE-UNKNOWN");
+        Assert.Contains(empty.Findings, f => f.Id == "ETW-UNKNOWN");
 
         var punctA = RuleEngine.Evaluate(new AuditSnapshot
         {
@@ -564,11 +565,11 @@ public sealed class RuleEngineTests
                 Sessions = [Session("---")]
             }
         });
-        string punctAId = Assert.Single(punctA.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
-        string punctBId = Assert.Single(punctB.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string punctAId = Assert.Single(punctA.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
+        string punctBId = Assert.Single(punctB.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
         Assert.NotEqual(punctAId, punctBId);
-        Assert.StartsWith("ETW-RATE-PUNCT_", punctAId, StringComparison.Ordinal);
-        Assert.DoesNotContain(punctA.Findings, f => f.Id == "ETW-RATE-UNKNOWN");
+        Assert.StartsWith("ETW-PUNCT_", punctAId, StringComparison.Ordinal);
+        Assert.DoesNotContain(punctA.Findings, f => f.Id == "ETW-UNKNOWN");
 
         var diff = SnapshotDiffer.Compare(first, second);
         Assert.Contains(diff.ResolvedFindings, f => f.Id == firstId);
@@ -584,7 +585,7 @@ public sealed class RuleEngineTests
                 Sessions = [Session(prefix + "-ONE")]
             }
         });
-        string dashedId = Assert.Single(dashed.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string dashedId = Assert.Single(dashed.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
         Assert.NotEqual(firstId, dashedId);
     }
 
@@ -622,8 +623,8 @@ public sealed class RuleEngineTests
             }
         });
 
-        string beforeId = Assert.Single(before.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
-        string afterId = Assert.Single(after.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string beforeId = Assert.Single(before.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
+        string afterId = Assert.Single(after.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
         Assert.Equal(beforeId, afterId);
 
         var diff = SnapshotDiffer.Compare(before, after);
@@ -665,8 +666,8 @@ public sealed class RuleEngineTests
             }
         });
 
-        string hyphenId = Assert.Single(hyphen.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
-        string underscoreId = Assert.Single(underscore.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal)).Id;
+        string hyphenId = Assert.Single(hyphen.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
+        string underscoreId = Assert.Single(underscore.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal)).Id;
         Assert.NotEqual(hyphenId, underscoreId);
 
         var diff = SnapshotDiffer.Compare(hyphen, underscore);
@@ -699,7 +700,7 @@ public sealed class RuleEngineTests
             }
         });
 
-        var unsafeFinding = Assert.Single(unsafeSnap.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal));
+        var unsafeFinding = Assert.Single(unsafeSnap.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal));
         string unsafeRemediation = string.Join("\n", unsafeFinding.RemediationCommands);
         Assert.Contains("unsafe characters", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("rm -rf", unsafeRemediation, StringComparison.Ordinal);
@@ -708,7 +709,8 @@ public sealed class RuleEngineTests
         Assert.DoesNotContain("start= disabled", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
 
         var catalogSnap = RuleEngine.Evaluate(CreateBrokenPreFixSnapshot());
-        var catalogFinding = Assert.Single(catalogSnap.Findings, f => f.Id.StartsWith("ETW-RATE-", StringComparison.Ordinal));
+        var catalogFinding = Assert.Single(catalogSnap.Findings, f =>
+            f.Category == "ETW Tracing" && !f.Id.Equals("ETW-003", StringComparison.Ordinal));
         string catalogRemediation = string.Join("\n", catalogFinding.RemediationCommands);
         Assert.Contains("sc.exe query \"IntelCollectorService\"", catalogRemediation, StringComparison.Ordinal);
         Assert.DoesNotContain("sc stop", catalogRemediation, StringComparison.OrdinalIgnoreCase);
@@ -732,7 +734,7 @@ public sealed class RuleEngineTests
         var evaluated = RuleEngine.Evaluate(CreateMicrowinIdleEtwSnapshot());
 
         Assert.Equal(83, evaluated.HealthScore);
-        var presentMon = Assert.Single(evaluated.Findings, f => f.Id.StartsWith("ETW-RATE-PM2_IGS_", StringComparison.Ordinal));
+        var presentMon = Assert.Single(evaluated.Findings, f => f.Id.StartsWith("ETW-PM2_IGS_", StringComparison.Ordinal));
         Assert.Equal(Severity.High, presentMon.Severity);
         Assert.Contains(presentMon.Evidence, e => e.Contains("Intel Graphics Software / PresentMon", StringComparison.Ordinal));
         Assert.Contains(presentMon.Evidence, e => e.Contains("flush timer 1s", StringComparison.Ordinal));
@@ -819,8 +821,53 @@ public sealed class RuleEngineTests
             }
         });
 
-        var finding = Assert.Single(evaluated.Findings, f => f.Id.StartsWith("ETW-SUB-BROADWIN32K", StringComparison.Ordinal));
+        var finding = Assert.Single(evaluated.Findings, f => f.Id == "ETW-BROADWIN32K");
         Assert.Equal(Severity.High, finding.Severity);
+    }
+
+    [Fact]
+    public void EtwSessionFinding_IdStable_WhenLiveRateCrossesBufferThreshold()
+    {
+        static AuditSnapshot Snapshot(double liveRateKbPerSec) => new()
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "BroadWin32k",
+                        BufferSizeKB = 128,
+                        LiveRateKBPerSec = liveRateKbPerSec,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            new EtwProviderSubscription
+                            {
+                                ProviderId = KnownCatalog.Win32kProvider,
+                                ProviderName = "Microsoft-Windows-Win32k",
+                                Level = 5,
+                                MatchAnyKeyword = 0xFF
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        var higherRate = RuleEngine.Evaluate(Snapshot(1280));
+        var lowerRate = RuleEngine.Evaluate(Snapshot(768));
+
+        string higherId = Assert.Single(higherRate.Findings, f => f.Id == "ETW-BROADWIN32K").Id;
+        string lowerId = Assert.Single(lowerRate.Findings, f => f.Id == "ETW-BROADWIN32K").Id;
+        Assert.Equal(higherId, lowerId);
+
+        var diff = SnapshotDiffer.Compare(higherRate, lowerRate);
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == higherId);
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == lowerId);
+        Assert.Contains(diff.PersistingFindings, f => f.Id == higherId);
     }
 
     [Fact]
@@ -846,7 +893,7 @@ public sealed class RuleEngineTests
         });
 
         Assert.Contains(evaluated.Findings, f =>
-            f.Id.StartsWith("ETW-RATE-EVENTLOG_SYSTEM_", StringComparison.Ordinal)
+            f.Id.StartsWith("ETW-EVENTLOG_SYSTEM_", StringComparison.Ordinal)
             && f.Severity == Severity.Critical);
     }
 

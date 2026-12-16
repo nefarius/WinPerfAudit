@@ -274,7 +274,7 @@ public static class RuleEngine
 
             findings.Add(new AuditFinding
             {
-                Id = highRate ? $"ETW-RATE-{SanitizeId(session.Name)}" : $"ETW-SUB-{SanitizeId(session.Name)}",
+                Id = $"ETW-{SanitizeId(session.Name)}",
                 Severity = severity,
                 Category = "ETW Tracing",
                 Title = highRate
