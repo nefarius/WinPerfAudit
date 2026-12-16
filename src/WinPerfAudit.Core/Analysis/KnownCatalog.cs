@@ -65,8 +65,31 @@ public static class KnownCatalog
         {
             ["intel.collector.lbr"] = ("Intel Telemetry / Collector", ["IntelCollectorService", "IntelTelemetryAgent", "ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"]),
             ["DCA_PMON"] = ("Intel Graphics Software / PresentMon", ["Intel Analytics Service", "IntelCollectorService"]),
+            ["pm2_igs"] = ("Intel Graphics Software / PresentMon", ["IntelGraphicsSoftwareService", "PresentMonSharedService"]),
+            ["PMService"] = ("Intel PresentMon Shared Service", ["PresentMonSharedService"]),
             ["NT Kernel Logger"] = ("System-wide NT Kernel Trace (often started by Intel SUR / profiling tools)", ["ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"])
         };
+
+    private static readonly HashSet<string> BuiltInWindowsSessions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "EventLog-System",
+        "EventLog-Application",
+        "Eventlog-Security",
+        "DiagLog",
+        "Diagtrack-Listener",
+        "WinDiag-Realtime-Session",
+        "Windows-Compat-Inventory-InstallMon",
+        "Circular Kernel Context Logger"
+    };
+
+    public static bool IsBuiltInWindowsSession(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        if (BuiltInWindowsSessions.Contains(name))
+            return true;
+        return name.StartsWith("Terminal-Services-LSM-ApplicationLag-", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string ResolveProviderName(Guid id, string? fallback = null)
     {

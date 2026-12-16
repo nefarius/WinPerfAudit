@@ -14,7 +14,7 @@ public static class ConsoleRenderer
         output.WriteLine($"Captured: {s.CapturedUtc:yyyy-MM-dd HH:mm:ss} UTC | Elevated: {(s.IsElevated ? "Yes" : "No (partial)")} | Uptime: {TimeSpan.FromSeconds(s.System.UptimeSeconds):dd\\.hh\\:mm\\:ss}");
         output.WriteLine($"Hardware: {s.System.Manufacturer} {s.System.Model} | {s.System.CpuName} ({s.System.LogicalProcessorCount} LPs)");
         output.WriteLine($"OS:       {s.System.OsProductName} ({s.System.OsBuild}) | BIOS: {s.System.BiosVersion}");
-        output.WriteLine($"Health:   {C($"1;{scoreColor}", $"{s.HealthScore}/100")}  (Critical: {s.Findings.Count(f => f.Severity == Severity.Critical)}, High: {s.Findings.Count(f => f.Severity == Severity.High)}, Medium: {s.Findings.Count(f => f.Severity == Severity.Medium)})");
+        output.WriteLine($"Health:   {C($"1;{scoreColor}", $"{s.HealthScore}/100")}  (Critical: {s.Findings.Count(f => f.Severity == Severity.Critical)}, High: {s.Findings.Count(f => f.Severity == Severity.High)}, Medium: {s.Findings.Count(f => f.Severity == Severity.Medium)}, Low: {s.Findings.Count(f => f.Severity == Severity.Low)})");
         output.WriteLine();
 
         output.WriteLine(C("1", "Key Idle Telemetry:"));
@@ -46,8 +46,12 @@ public static class ConsoleRenderer
                 };
                 output.WriteLine($"  [{C(sevCol, f.Severity.ToString().ToUpperInvariant().PadRight(8))}] {f.Id} — {C("1", f.Title)}");
                 output.WriteLine($"             {f.Summary}");
-                foreach (var ev in f.Evidence.Take(4))
+                const int maxEvidence = 6;
+                foreach (var ev in f.Evidence.Take(maxEvidence))
                     output.WriteLine($"               • {ev}");
+                int hiddenEvidence = f.Evidence.Count - maxEvidence;
+                if (hiddenEvidence > 0)
+                    output.WriteLine($"               • ... (+{hiddenEvidence} more in HTML/JSON)");
                 if (f.RemediationCommands.Count > 0)
                 {
                     output.WriteLine($"               {C("32", "Fix:")} {f.RemediationCommands[0]}");

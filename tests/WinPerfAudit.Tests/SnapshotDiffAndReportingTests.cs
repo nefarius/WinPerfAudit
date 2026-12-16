@@ -359,4 +359,99 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.True(diff.EtwComparisonComplete);
         Assert.DoesNotContain(diff.EtwChanges, e => e.SessionName.Equals("DupSession", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void ConsoleRenderer_ShowsLowCountAndTruncationIndicator()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                TotalLiveRateKBPerSec = 2000,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "NoisyTrace",
+                        BufferSizeKB = 64,
+                        NumberOfBuffers = 256,
+                        FlushTimer = 1,
+                        LiveRateKBPerSec = 2000,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            Provider(KnownCatalog.Win32kProvider, "Microsoft-Windows-Win32k"),
+                            Provider(KnownCatalog.DwmCoreProvider, "Microsoft-Windows-Dwm-Core"),
+                            Provider(KnownCatalog.DxgKrnlProvider, "Microsoft-Windows-DxgKrnl"),
+                            Provider(KnownCatalog.KernelProcessProvider, "Microsoft-Windows-Kernel-Process")
+                        ]
+                    }
+                ]
+            },
+            KernelPool = new KernelPoolData
+            {
+                TopNonPagedTags = [new PoolTagUsage("EtwB", 146.7, 0, 1, 0, null)]
+            }
+        });
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(evaluated, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Low: 1", console, StringComparison.Ordinal);
+        Assert.Contains("... (+3 more in HTML/JSON)", console, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HtmlReport_ShowsAllocatedBuffersAndDashForLegacySessions()
+    {
+        var html = HtmlReportGenerator.GenerateAuditHtml(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 2,
+                Sessions =
+                [
+                    new EtwSessionInfo { Name = "allocated", BufferSizeKB = 64, NumberOfBuffers = 256, LiveRateKBPerSec = 1 },
+                    new EtwSessionInfo { Name = "legacy-session", BufferSizeKB = 64, LiveRateKBPerSec = 1 }
+                ]
+            }
+        });
+
+        Assert.Contains("Alloc MiB", html, StringComparison.Ordinal);
+        Assert.Contains(16d.ToString("F2"), html, StringComparison.Ordinal);
+        Assert.Contains("<span class=\"muted\">—</span>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_DefaultsMissingEtwBufferFields()
+    {
+        const string json = """
+            {
+              "etw": {
+                "totalSessionCount": 1,
+                "sessions": [
+                  { "name": "legacy", "bufferSizeKB": 64, "liveRateKBPerSec": 10 }
+                ]
+              }
+            }
+            """;
+
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+        Assert.NotNull(restored);
+        var session = Assert.Single(restored!.Etw.Sessions!);
+        Assert.Equal("legacy", session.Name);
+        Assert.Equal(0u, session.NumberOfBuffers);
+        Assert.Equal(0u, session.FlushTimer);
+        Assert.Equal(0, session.AllocatedBufferMiB);
+    }
+
+    private static EtwProviderSubscription Provider(Guid id, string name) => new()
+    {
+        ProviderId = id,
+        ProviderName = name,
+        Level = 5,
+        MatchAnyKeyword = ulong.MaxValue
+    };
 }

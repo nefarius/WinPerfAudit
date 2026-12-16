@@ -94,7 +94,7 @@ public static class HtmlReportGenerator
         // Tab 2: ETW
         sb.AppendLine("<section id=\"tab-etw\" class=\"panel\">");
         sb.AppendLine($"<div class=\"card\"><h3>Active ETW Sessions ({s.Etw.TotalSessionCount}) — Combined Live Rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s</h3>");
-        sb.AppendLine("<table><thead><tr><th>Session Name</th><th class=\"num\">Live KB/s</th><th class=\"num\">Delta Bufs</th><th class=\"num\">Total MB</th><th class=\"num\">Buf KB</th><th class=\"num\">Lost</th><th>Notable Providers</th></tr></thead><tbody>");
+        sb.AppendLine("<table><thead><tr><th>Session Name</th><th class=\"num\">Live KB/s</th><th class=\"num\">Delta Bufs</th><th class=\"num\">Total MB</th><th class=\"num\">Buf KB</th><th class=\"num\">Alloc MiB</th><th class=\"num\">Lost</th><th>Notable Providers</th></tr></thead><tbody>");
         foreach (var sess in (s.Etw.Sessions ?? []).OrderByDescending(x => x.LiveRateKBPerSec).ThenByDescending(x => x.TotalWrittenMB))
         {
             var rowCls = sess.LiveRateKBPerSec >= 500 ? "row-bad" : sess.LiveRateKBPerSec >= 100 ? "row-warn" : "";
@@ -102,7 +102,10 @@ public static class HtmlReportGenerator
                 ? "<span class=\"muted\">—</span>"
                 : string.Join("<br>", sess.Providers.Take(5).Select(p =>
                     $"{E(p.ProviderName)} <span class=\"muted\">(L{p.Level}, 0x{p.MatchAnyKeyword:X})</span>"));
-            sb.AppendLine($"<tr class=\"{rowCls}\"><td><strong>{E(sess.Name)}</strong></td><td class=\"num\">{sess.LiveRateKBPerSec:F1}</td><td class=\"num\">{sess.DeltaBuffers:N0}</td><td class=\"num\">{sess.TotalWrittenMB:N1}</td><td class=\"num\">{sess.BufferSizeKB}</td><td class=\"num\">{sess.EventsLost:N0}</td><td>{provText}</td></tr>");
+            string allocText = sess.NumberOfBuffers == 0
+                ? "<span class=\"muted\">—</span>"
+                : $"{sess.AllocatedBufferMiB:F2}";
+            sb.AppendLine($"<tr class=\"{rowCls}\"><td><strong>{E(sess.Name)}</strong></td><td class=\"num\">{sess.LiveRateKBPerSec:F1}</td><td class=\"num\">{sess.DeltaBuffers:N0}</td><td class=\"num\">{sess.TotalWrittenMB:N1}</td><td class=\"num\">{sess.BufferSizeKB}</td><td class=\"num\">{allocText}</td><td class=\"num\">{sess.EventsLost:N0}</td><td>{provText}</td></tr>");
         }
         sb.AppendLine("</tbody></table></div></section>");
 

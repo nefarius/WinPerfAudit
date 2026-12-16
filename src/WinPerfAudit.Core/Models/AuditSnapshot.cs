@@ -133,10 +133,13 @@ public sealed record EtwSessionInfo
     public string Name { get; init; } = "";
     public uint LoggerId { get; init; }
     public uint BufferSizeKB { get; init; }
+    public uint NumberOfBuffers { get; init; }
+    public uint FlushTimer { get; init; }
     public uint BuffersWrittenStart { get; init; }
     public uint BuffersWrittenEnd { get; init; }
     public long DeltaBuffers => Math.Max(0L, (long)BuffersWrittenEnd - BuffersWrittenStart);
     public double TotalWrittenMB => Math.Round((double)BuffersWrittenEnd * BufferSizeKB / 1024.0, 2);
+    public double AllocatedBufferMiB => Math.Round((double)NumberOfBuffers * BufferSizeKB / 1024.0, 2);
     public double LiveRateKBPerSec { get; init; }
     public uint EventsLost { get; init; }
     public uint LogFileMode { get; init; }

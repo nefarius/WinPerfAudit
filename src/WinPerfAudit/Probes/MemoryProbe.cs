@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Xml.Linq;
 using Microsoft.Win32;
+using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 using WinPerfAudit.Native;
 
@@ -52,16 +53,16 @@ internal static class MemoryProbe
             if (mm is not null)
             {
                 object? pagingFilesValue = mm.GetValue("PagingFiles");
-                if (pagingFilesValue is string[] pf)
+                if (PagingFilesParser.TryParse(pagingFilesValue, out var parsedPagingFiles))
                 {
-                    configuredPagingFiles.AddRange(pf.Where(x => !string.IsNullOrWhiteSpace(x)));
-                    // AutomaticManagedPagefile is stored in PagefileOnOsVolume / PagingFiles containing "?:\pagefile.sys"
+                    configuredPagingFiles.AddRange(parsedPagingFiles);
+                    // AutomaticManagedPagefile is stored as PagingFiles "?:\pagefile.sys" (REG_SZ or REG_MULTI_SZ).
                     autoManaged = configuredPagingFiles.Any(p => p.StartsWith(@"?:\pagefile.sys", StringComparison.OrdinalIgnoreCase));
                     pagingConfigurationAvailable = true;
                 }
                 else
                 {
-                    warnings.Add("PagingFiles registry value was missing or not a multi-string; pagefile configuration was not observed.");
+                    warnings.Add("PagingFiles registry value was missing or not a string/multi-string; pagefile configuration was not observed.");
                 }
             }
             else

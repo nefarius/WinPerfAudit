@@ -139,7 +139,7 @@ internal static class Program
         var evaluated = RuleEngine.Evaluate(rawSnapshot);
         ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: !noColor);
 
-        string stamp = $"{sysInfo.MachineName}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
+        string stamp = $"{SanitizeFileToken(sysInfo.MachineName)}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
         jsonPath ??= $"winperf-audit_{stamp}.json";
         if (!skipHtml && htmlPath is null)
             htmlPath = $"winperf-audit_{stamp}.html";
@@ -280,6 +280,14 @@ internal static class Program
         WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
         Console.WriteLine($"Rendered HTML report: {Path.GetFullPath(htmlOut)}");
         return 0;
+    }
+
+    private static string SanitizeFileToken(string value)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        var chars = value.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
+        string sanitized = new string(chars).Trim().TrimEnd('.');
+        return string.IsNullOrWhiteSpace(sanitized) ? "host" : sanitized;
     }
 
     private static bool SamePath(string left, string right)

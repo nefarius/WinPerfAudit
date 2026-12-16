@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Models;
@@ -52,7 +53,7 @@ internal static class SystemInfoProbe
 
         return new SystemInfoData
         {
-            MachineName = Environment.MachineName,
+            MachineName = ResolveMachineName(),
             OsProductName = string.IsNullOrWhiteSpace(displayVer) ? osProduct : $"{osProduct} {displayVer}",
             OsVersion = Environment.OSVersion.Version.ToString(),
             OsBuild = fullBuild,
@@ -70,6 +71,22 @@ internal static class SystemInfoProbe
             PendingFileRenameCount = pendingRenames,
             RebootPending = rebootPending
         };
+    }
+
+    private static string ResolveMachineName()
+    {
+        try
+        {
+            string host = Dns.GetHostName();
+            if (!string.IsNullOrWhiteSpace(host))
+                return host.Trim().TrimEnd('.');
+        }
+        catch
+        {
+            // DNS hostname lookup can fail on isolated hosts; NetBIOS name is the fallback.
+        }
+
+        return Environment.MachineName;
     }
 
     private static string ResolvePowerSchemeName(string guid)

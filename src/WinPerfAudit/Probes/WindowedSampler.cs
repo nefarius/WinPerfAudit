@@ -14,7 +14,9 @@ internal static class WindowedSampler
         uint BufferSizeKB,
         uint BuffersWritten,
         uint EventsLost,
-        uint LogFileMode);
+        uint LogFileMode,
+        uint NumberOfBuffers,
+        uint FlushTimer);
 
     private sealed record RawProcSample(
         int Pid,
@@ -203,7 +205,9 @@ internal static class WindowedSampler
                         p->BufferSize,
                         p->BuffersWritten,
                         p->EventsLost,
-                        p->LogFileMode);
+                        p->LogFileMode,
+                        p->NumberOfBuffers,
+                        p->FlushTimer);
                 }
             }
         }
@@ -247,6 +251,8 @@ internal static class WindowedSampler
                 Name = e.Name,
                 LoggerId = e.LoggerId,
                 BufferSizeKB = e.BufferSizeKB,
+                NumberOfBuffers = e.NumberOfBuffers,
+                FlushTimer = e.FlushTimer,
                 BuffersWrittenStart = startBufs,
                 BuffersWrittenEnd = e.BuffersWritten,
                 LiveRateKBPerSec = rateKB,

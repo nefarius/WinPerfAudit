@@ -665,4 +665,335 @@ public sealed class RuleEngineTests
     {
         Assert.Equal(expected, CpuBoostPolicy.IsBoostVerified(loaded, index, count));
     }
+
+    [Fact]
+    public void MicrowinIdleEtw_FlagsPresentMonAndIgnoresBuiltInFlushNoise()
+    {
+        var evaluated = RuleEngine.Evaluate(CreateMicrowinIdleEtwSnapshot());
+
+        Assert.Equal(83, evaluated.HealthScore);
+        var presentMon = Assert.Single(evaluated.Findings, f => f.Id.StartsWith("ETW-RATE-PM2_IGS_", StringComparison.Ordinal));
+        Assert.Equal(Severity.High, presentMon.Severity);
+        Assert.Contains(presentMon.Evidence, e => e.Contains("Intel Graphics Software / PresentMon", StringComparison.Ordinal));
+        Assert.Contains(presentMon.Evidence, e => e.Contains("flush timer 1s", StringComparison.Ordinal));
+        Assert.Contains(presentMon.RemediationCommands, c => c.Contains("PresentMonSharedService", StringComparison.Ordinal));
+
+        Assert.DoesNotContain(evaluated.Findings, f =>
+            f.Id.Contains("EVENTLOG", StringComparison.Ordinal)
+            || f.Id.Contains("DIAGLOG", StringComparison.Ordinal)
+            || f.Id.Contains("WINDIAG", StringComparison.Ordinal)
+            || f.Id.Contains("TERMINAL", StringComparison.Ordinal)
+            || f.Id.Contains("WINDOWS_COMPAT", StringComparison.Ordinal));
+
+        var pool = Assert.Single(evaluated.Findings, f => f.Id == "ETW-003");
+        Assert.Equal(Severity.Low, pool.Severity);
+        Assert.Contains("kernel buffer pool", pool.Title, StringComparison.Ordinal);
+        Assert.DoesNotContain("session count", pool.Title, StringComparison.Ordinal);
+        Assert.Contains(pool.Evidence, e => e.Contains("pm2_igs", StringComparison.Ordinal) && e.Contains("16", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NarrowVerboseProvider_IsNotOverSubscribedWithoutSustainedFlushRate()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "NarrowTrace",
+                        BufferSizeKB = 64,
+                        LiveRateKBPerSec = 10,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            new EtwProviderSubscription
+                            {
+                                ProviderId = KnownCatalog.Win32kProvider,
+                                ProviderName = "Microsoft-Windows-Win32k",
+                                Level = 5,
+                                MatchAnyKeyword = 0x7
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id.StartsWith("ETW-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BroadVerboseProvider_StaysHighEvenAtLowMeasuredRate()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "BroadWin32k",
+                        BufferSizeKB = 64,
+                        LiveRateKBPerSec = 10,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            new EtwProviderSubscription
+                            {
+                                ProviderId = KnownCatalog.Win32kProvider,
+                                ProviderName = "Microsoft-Windows-Win32k",
+                                Level = 5,
+                                MatchAnyKeyword = 0xFF
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+
+        var finding = Assert.Single(evaluated.Findings, f => f.Id.StartsWith("ETW-SUB-BROADWIN32K", StringComparison.Ordinal));
+        Assert.Equal(Severity.High, finding.Severity);
+    }
+
+    [Fact]
+    public void BuiltInSession_StillFlagsWhenFlushRateIsTrulyRunaway()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "EventLog-System",
+                        BufferSizeKB = 64,
+                        LiveRateKBPerSec = 2500,
+                        LogFileMode = 0x100
+                    }
+                ]
+            }
+        });
+
+        Assert.Contains(evaluated.Findings, f =>
+            f.Id.StartsWith("ETW-RATE-EVENTLOG_SYSTEM_", StringComparison.Ordinal)
+            && f.Severity == Severity.Critical);
+    }
+
+    [Fact]
+    public void Etw003Title_ReflectsSessionCountPoolOrBoth()
+    {
+        var countOnly = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData { TotalSessionCount = 55, EnumerationSucceeded = true, Sessions = [] }
+        });
+        Assert.Contains(countOnly.Findings, f =>
+            f.Id == "ETW-003" && f.Title.Contains("session count (55 sessions)", StringComparison.Ordinal));
+
+        var both = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData { TotalSessionCount = 57, EnumerationSucceeded = true, Sessions = [] },
+            KernelPool = new KernelPoolData
+            {
+                TopNonPagedTags = [new PoolTagUsage("EtwB", 146.8, 0, 1, 0, null)]
+            }
+        });
+        Assert.Contains(both.Findings, f =>
+            f.Id == "ETW-003"
+            && f.Title.Contains("session count and kernel buffer pool", StringComparison.Ordinal));
+    }
+
+    private static AuditSnapshot CreateMicrowinIdleEtwSnapshot() => new()
+    {
+        IsElevated = true,
+        Etw = new EtwAuditData
+        {
+            TotalSessionCount = 48,
+            TotalLiveRateKBPerSec = 1563.0,
+            EnumerationSucceeded = true,
+            Sessions =
+            [
+                new EtwSessionInfo
+                {
+                    Name = "pm2_igs",
+                    LoggerId = 46,
+                    BufferSizeKB = 64,
+                    NumberOfBuffers = 256,
+                    FlushTimer = 1,
+                    BuffersWrittenEnd = 130226,
+                    LiveRateKBPerSec = 671.2,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.DwmCoreProvider,
+                            ProviderName = "Microsoft-Windows-Dwm-Core",
+                            Level = 5,
+                            MatchAnyKeyword = 0x8000000000000081
+                        }
+                    ]
+                },
+                new EtwSessionInfo
+                {
+                    Name = "Windows-Compat-Inventory-InstallMon",
+                    LoggerId = 32,
+                    BufferSizeKB = 128,
+                    FlushTimer = 1,
+                    LiveRateKBPerSec = 646.35,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.KernelProcessProvider,
+                            ProviderName = "Microsoft-Windows-Kernel-Process",
+                            Level = 4,
+                            MatchAnyKeyword = 0x10
+                        }
+                    ]
+                },
+                new EtwSessionInfo
+                {
+                    Name = "EventLog-System",
+                    LoggerId = 12,
+                    BufferSizeKB = 64,
+                    LiveRateKBPerSec = 37.29,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.DxgKrnlProvider,
+                            ProviderName = "Microsoft-Windows-DxgKrnl",
+                            Level = 255,
+                            MatchAnyKeyword = 0x0C00000000000000
+                        },
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.Win32kProvider,
+                            ProviderName = "Microsoft-Windows-Win32k",
+                            Level = 255,
+                            MatchAnyKeyword = 0x0100000000000000
+                        }
+                    ]
+                },
+                new EtwSessionInfo
+                {
+                    Name = "Terminal-Services-LSM-ApplicationLag-8328",
+                    LoggerId = 35,
+                    BufferSizeKB = 64,
+                    LiveRateKBPerSec = 37.29,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.Win32kProvider,
+                            ProviderName = "Microsoft-Windows-Win32k",
+                            Level = 5,
+                            MatchAnyKeyword = 0x0400000040400000,
+                            MatchAllKeyword = 0x0400000040400000
+                        }
+                    ]
+                },
+                new EtwSessionInfo
+                {
+                    Name = "WinDiag-Realtime-Session",
+                    LoggerId = 57,
+                    BufferSizeKB = 16,
+                    LiveRateKBPerSec = 68.36,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.KernelProcessProvider,
+                            ProviderName = "Microsoft-Windows-Kernel-Process",
+                            Level = 255,
+                            MatchAnyKeyword = 0x10
+                        },
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.Win32kProvider,
+                            ProviderName = "Microsoft-Windows-Win32k",
+                            Level = 255,
+                            MatchAnyKeyword = 0x0000100000060000
+                        }
+                    ]
+                },
+                new EtwSessionInfo
+                {
+                    Name = "DiagLog",
+                    LoggerId = 7,
+                    BufferSizeKB = 16,
+                    LiveRateKBPerSec = 0,
+                    LogFileMode = 0x100,
+                    Providers =
+                    [
+                        new EtwProviderSubscription
+                        {
+                            ProviderId = KnownCatalog.DxgKrnlProvider,
+                            ProviderName = "Microsoft-Windows-DxgKrnl",
+                            Level = 255,
+                            MatchAnyKeyword = 0x2030000
+                        }
+                    ]
+                }
+            ]
+        },
+        KernelPool = new KernelPoolData
+        {
+            TopNonPagedTags = [new PoolTagUsage("EtwB", 146.72, 0.19, 7542, 647, KnownCatalog.ResolvePoolTagOwner("EtwB"))]
+        }
+    };
+}
+
+public sealed class PagingFilesParserTests
+{
+    [Theory]
+    [InlineData("?:\\pagefile.sys", "?:\\pagefile.sys")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    public void StringValue_ParsesRegSzEntries(string raw, string? expected)
+    {
+        Assert.True(PagingFilesParser.TryParse(raw, out var entries));
+        if (expected is null)
+            Assert.Empty(entries);
+        else
+            Assert.Equal([expected], entries);
+    }
+
+    [Fact]
+    public void MultiString_DropsBlankEntries()
+    {
+        Assert.True(PagingFilesParser.TryParse(new[] { @"C:\pagefile.sys", "  ", @"D:\pagefile.sys" }, out var entries));
+        Assert.Equal([@"C:\pagefile.sys", @"D:\pagefile.sys"], entries);
+    }
+
+    [Fact]
+    public void EmbeddedSeparators_SplitIntoEntries()
+    {
+        Assert.True(PagingFilesParser.TryParse("C:\\pagefile.sys\0D:\\pagefile.sys\r\n", out var entries));
+        Assert.Equal([@"C:\pagefile.sys", @"D:\pagefile.sys"], entries);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public void NonString_IsNotObserved(object? raw)
+    {
+        Assert.False(PagingFilesParser.TryParse(raw, out var entries));
+        Assert.Empty(entries);
+    }
 }
