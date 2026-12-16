@@ -1,9 +1,13 @@
+using WinPerfAudit.Core.Models;
+
 namespace WinPerfAudit.Core.Analysis;
 
 public sealed record ProcessAncestryNode(int Pid, int ParentPid, string Name, long CreationTimeTicks);
 
 public static class ProcessObserverFilter
 {
+    public const string LauncherAncestorsExclusionPolicy = "launcher-ancestors-v1";
+
     private const int MaxLauncherAncestorDepth = 4;
 
     public static bool IsAuditLauncherName(string? processName)
@@ -93,15 +97,39 @@ public static class ProcessObserverFilter
         return active;
     }
 
-    /// <summary>
-    /// True when both snapshots applied the same excluded-observer PID set for process reporting.
-    /// </summary>
-    public static bool ProcessObserverSetsComparable(
-        IReadOnlyList<int>? beforeExcluded,
-        IReadOnlyList<int>? afterExcluded)
+    public readonly record struct ProcessObserverReportingScope(string? Policy, int LauncherAncestorCount);
+
+    public static ProcessObserverReportingScope GetReportingScope(ProcessAuditData processes)
     {
-        var before = (beforeExcluded ?? []).OrderBy(x => x).ToArray();
-        var after = (afterExcluded ?? []).OrderBy(x => x).ToArray();
-        return before.SequenceEqual(after);
+        if (string.IsNullOrWhiteSpace(processes.ObserverExclusionPolicy))
+        {
+            if (processes.ExcludedObserverPids.Count == 0)
+                return new ProcessObserverReportingScope(null, 0);
+
+            return new ProcessObserverReportingScope(
+                LauncherAncestorsExclusionPolicy,
+                Math.Max(0, processes.ExcludedObserverPids.Count - 1));
+        }
+
+        return new ProcessObserverReportingScope(
+            processes.ObserverExclusionPolicy.Trim(),
+            processes.ObserverExclusionLauncherCount);
+    }
+
+    /// <summary>
+    /// True when both snapshots share the same PROC-* reporting policy (not capture-local PIDs).
+    /// </summary>
+    public static bool ProcessObserverReportingComparable(
+        ProcessAuditData before,
+        ProcessAuditData after)
+    {
+        var beforeScope = GetReportingScope(before);
+        var afterScope = GetReportingScope(after);
+
+        if (beforeScope.Policy is null || afterScope.Policy is null)
+            return beforeScope.Policy is null && afterScope.Policy is null;
+
+        return string.Equals(beforeScope.Policy, afterScope.Policy, StringComparison.OrdinalIgnoreCase)
+            && beforeScope.LauncherAncestorCount == afterScope.LauncherAncestorCount;
     }
 }

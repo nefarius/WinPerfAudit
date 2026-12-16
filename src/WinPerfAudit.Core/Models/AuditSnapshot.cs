@@ -168,6 +168,12 @@ public sealed record ProcessAuditData
         get => _excludedObserverPids;
         init => _excludedObserverPids = value ?? [];
     }
+
+    /// <summary>PROC-* reporting scope; absent on snapshots captured before observer exclusion shipped.</summary>
+    public string? ObserverExclusionPolicy { get; init; }
+
+    /// <summary>Contiguous <c>dotnet</c>/<c>dnx</c> launcher ancestors excluded from reporting (not including the audit process).</summary>
+    public int ObserverExclusionLauncherCount { get; init; }
     public IReadOnlyList<ProcessSample> TopByLiveCpu { get; init; } = [];
     public IReadOnlyList<ProcessSample> TopByIoOtherOps { get; init; } = [];
     public IReadOnlyList<ProcessSample> TopByCumulativeCpu { get; init; } = [];

@@ -650,6 +650,7 @@ internal static class WindowedSampler
             pid => end.TryGetValue(pid, out var sample) ? sample.CreationTimeTicks : null);
 
         var reported = samples.Where(x => !activeExcluded.Contains(x.Pid)).ToList();
+        int launcherAncestorCount = activeExcluded.Count(pid => pid != selfPid);
 
         return new ProcessAuditData
         {
@@ -657,6 +658,8 @@ internal static class WindowedSampler
             TotalThreadCount = samples.Sum(x => x.Threads),
             TotalHandleCount = samples.Sum(x => x.Handles),
             ExcludedObserverPids = activeExcluded.OrderBy(p => p).ToList(),
+            ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+            ObserverExclusionLauncherCount = launcherAncestorCount,
             TopByLiveCpu = reported.Where(x => x.Pid > 0).OrderByDescending(x => x.LiveCpuPercent).Take(12).ToList(),
             TopByIoOtherOps = reported.Where(x => x.Pid > 4).OrderByDescending(x => x.IoOtherOpsPerSec).Take(12).ToList(),
             TopByCumulativeCpu = reported.Where(x => x.Pid > 0).OrderByDescending(x => x.CumulativeCpuSeconds).Take(12).ToList(),

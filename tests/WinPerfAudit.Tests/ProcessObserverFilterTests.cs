@@ -137,6 +137,48 @@ public sealed class ProcessObserverFilterTests
     }
 
     [Fact]
+    public void ProcessObserverReportingComparable_IgnoresCaptureLocalSelfPid()
+    {
+        var before = new ProcessAuditData
+        {
+            ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+            ObserverExclusionLauncherCount = 0,
+            ExcludedObserverPids = [100]
+        };
+        var after = new ProcessAuditData
+        {
+            ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+            ObserverExclusionLauncherCount = 0,
+            ExcludedObserverPids = [200]
+        };
+
+        Assert.True(ProcessObserverFilter.ProcessObserverReportingComparable(before, after));
+    }
+
+    [Fact]
+    public void ProcessObserverReportingComparable_LegacySnapshotsWithoutPolicyMatchEachOther()
+    {
+        var before = new ProcessAuditData { ExcludedObserverPids = [] };
+        var after = new ProcessAuditData { ExcludedObserverPids = [] };
+
+        Assert.True(ProcessObserverFilter.ProcessObserverReportingComparable(before, after));
+    }
+
+    [Fact]
+    public void ProcessObserverReportingComparable_LegacyVsCurrentPolicyIncomparable()
+    {
+        var legacy = new ProcessAuditData { ExcludedObserverPids = [] };
+        var current = new ProcessAuditData
+        {
+            ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+            ObserverExclusionLauncherCount = 0,
+            ExcludedObserverPids = [26884]
+        };
+
+        Assert.False(ProcessObserverFilter.ProcessObserverReportingComparable(legacy, current));
+    }
+
+    [Fact]
     public void FilterActiveExcludedPids_DropsRecycledLauncherPidAtSampleEnd()
     {
         var resolved = new Dictionary<int, long>

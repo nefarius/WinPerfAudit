@@ -252,7 +252,7 @@ internal static class Program
         if (!diff.PagingComparisonComplete)
             Console.Error.WriteLine("Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots.");
         if (!diff.ProcessObserverComparisonComplete)
-            Console.Error.WriteLine("Process observer comparison skipped because excluded launcher PID sets differ between snapshots.");
+            Console.Error.WriteLine("Process observer comparison skipped because PROC-* reporting scope differs between snapshots (legacy capture vs current policy, or different launcher exclusion).");
 
         bool blockingFindings = diff.IntroducedFindings
             .Concat(diff.WorsenedFindings)

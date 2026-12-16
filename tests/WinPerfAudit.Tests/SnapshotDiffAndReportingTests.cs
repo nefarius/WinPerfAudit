@@ -316,7 +316,12 @@ public sealed class SnapshotDiffAndReportingTests
         {
             Memory = memory,
             Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
-            Processes = processIo with { ExcludedObserverPids = [13036, 26884] }
+            Processes = processIo with
+            {
+                ExcludedObserverPids = [13036, 26884],
+                ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+                ObserverExclusionLauncherCount = 1
+            }
         });
 
         Assert.Contains(before.Findings, f => f.Id == "PROC-IO-DOTNET");
@@ -330,6 +335,105 @@ public sealed class SnapshotDiffAndReportingTests
         var html = HtmlReportGenerator.GenerateDiffHtml(diff);
         Assert.Contains("Process observer comparison skipped", html, StringComparison.Ordinal);
         Assert.Contains("Comparable excl. process observer", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SnapshotDiff_ComparesProcessFindingsWhenOnlySelfPidDiffersUnderSamePolicy()
+    {
+        var memory = new MemoryData
+        {
+            TotalPhysicalMiB = 16384,
+            AvailablePhysicalMiB = 8192,
+            CommitUsedMiB = 4096,
+            CommitLimitMiB = 16384,
+            SystemCommitAvailable = true,
+            PagingConfigurationAvailable = true,
+            AutomaticManagedPagefile = true
+        };
+        var processIo = new ProcessAuditData
+        {
+            ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+            ObserverExclusionLauncherCount = 0,
+            TopByIoOtherOps =
+            [
+                new ProcessSample { Pid = 5000, Name = "playcastservice", IoOtherOpsPerSec = 600, IoOtherKBPerSec = 40 }
+            ]
+        };
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = processIo with { ExcludedObserverPids = [100] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = processIo with { ExcludedObserverPids = [200] }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
+        Assert.Contains(after.Findings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
+
+        var diff = SnapshotDiffer.Compare(before, after, "run-a.json", "run-b.json");
+        Assert.True(diff.ProcessObserverComparisonComplete);
+        Assert.Contains(diff.PersistingFindings, f => f.Id == "PROC-IO-PLAYCASTSERVICE");
+        Assert.Empty(diff.ResolvedFindings);
+        Assert.Empty(diff.IntroducedFindings);
+    }
+
+    [Fact]
+    public void SnapshotDiff_SkipsProcWorsenedWhenReportingScopeDiffers()
+    {
+        var memory = new MemoryData
+        {
+            TotalPhysicalMiB = 16384,
+            AvailablePhysicalMiB = 8192,
+            CommitUsedMiB = 4096,
+            CommitLimitMiB = 16384,
+            SystemCommitAvailable = true,
+            PagingConfigurationAvailable = true,
+            AutomaticManagedPagefile = true
+        };
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = new ProcessAuditData
+            {
+                ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+                ObserverExclusionLauncherCount = 1,
+                ExcludedObserverPids = [13036, 26884],
+                TopByIoOtherOps =
+                [
+                    new ProcessSample { Pid = 9000, Name = "dotnet", IoOtherOpsPerSec = 350, IoOtherKBPerSec = 20 }
+                ]
+            }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = new ProcessAuditData
+            {
+                ObserverExclusionPolicy = ProcessObserverFilter.LauncherAncestorsExclusionPolicy,
+                ObserverExclusionLauncherCount = 0,
+                ExcludedObserverPids = [26884],
+                TopByIoOtherOps =
+                [
+                    new ProcessSample { Pid = 13036, Name = "dotnet", IoOtherOpsPerSec = 1100, IoOtherKBPerSec = 65 }
+                ]
+            }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "PROC-IO-DOTNET");
+        Assert.Contains(after.Findings, f => f.Id == "PROC-IO-DOTNET");
+        Assert.True(before.Findings.Single(f => f.Id == "PROC-IO-DOTNET").Severity < after.Findings.Single(f => f.Id == "PROC-IO-DOTNET").Severity);
+
+        var diff = SnapshotDiffer.Compare(before, after);
+        Assert.False(diff.ProcessObserverComparisonComplete);
+        Assert.DoesNotContain(diff.WorsenedFindings, f => f.Id == "PROC-IO-DOTNET");
+        Assert.DoesNotContain(diff.PersistingFindings, f => f.Id == "PROC-IO-DOTNET");
     }
 
     [Fact]

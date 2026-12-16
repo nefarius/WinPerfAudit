@@ -199,7 +199,7 @@ public static class HtmlReportGenerator
         if (!d.PagingComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
         if (!d.ProcessObserverComparisonComplete)
-            sb.AppendLine("<div class=\"card\"><p>Process observer comparison skipped because excluded launcher PID sets differ between snapshots. Health scores exclude PROC-IO/PROC-CPU findings so audit launch changes cannot look like remediation.</p></div>");
+            sb.AppendLine("<div class=\"card\"><p>Process observer comparison skipped because PROC-* reporting scope differs between snapshots (for example a legacy capture vs the current launcher-exclusion policy). Health scores exclude PROC-IO/PROC-CPU findings so visibility changes cannot look like remediation.</p></div>");
 
         sb.AppendLine("<div class=\"card\"><h3>Key Metric Deltas</h3><table><thead><tr><th>Metric</th><th class=\"num\">Before</th><th class=\"num\">After</th><th class=\"num\">Delta</th><th>Status</th></tr></thead><tbody>");
         foreach (var m in d.KeyMetrics)

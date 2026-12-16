@@ -18,9 +18,9 @@ public static class SnapshotDiffer
 
         bool pagingComparable = Mem001PagingStateConclusive(before.Memory)
             && Mem001PagingStateConclusive(after.Memory);
-        bool processObserverComparable = ProcessObserverFilter.ProcessObserverSetsComparable(
-            before.Processes.ExcludedObserverPids,
-            after.Processes.ExcludedObserverPids);
+        bool processObserverComparable = ProcessObserverFilter.ProcessObserverReportingComparable(
+            before.Processes,
+            after.Processes);
 
         var metrics = new List<MetricDelta>
         {
@@ -140,6 +140,9 @@ public static class SnapshotDiffer
         foreach (var afterFinding in after.Findings)
         {
             if (!beforeById.TryGetValue(afterFinding.Id, out var beforeFinding))
+                continue;
+
+            if (IsProcessObserverFinding(afterFinding) && !processObserverComparable)
                 continue;
 
             if (afterFinding.Severity > beforeFinding.Severity)
