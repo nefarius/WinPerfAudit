@@ -45,6 +45,8 @@ winperf-audit diff before.json after.json --html diff.html
 winperf-audit render snapshot.json --html report.html
 ```
 
+After upgrading the tool, **re-capture a baseline** if you rely on diff for per-process (`PROC-*`) findings. Older JSON snapshots lack `observerExclusionPolicy`; pairing them with a current capture makes process comparison incomplete (warned in output, exit code `1`) so launcher-exclusion changes are not mistaken for remediation. ETW, memory, and idle CPU metrics still diff normally.
+
 ### Exit Codes
 
 | Code | Meaning |
