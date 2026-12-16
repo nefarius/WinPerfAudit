@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.Json;
@@ -10,7 +11,19 @@ namespace WinPerfAudit;
 
 internal static class Program
 {
-    private const string ToolVersion = "0.1.0";
+    private static readonly string ToolVersion = ResolveToolVersion();
+
+    private static string ResolveToolVersion()
+    {
+        string? informational = typeof(Program).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(informational))
+            return "0.0.0-dev";
+
+        int plus = informational.IndexOf('+', StringComparison.Ordinal);
+        return plus >= 0 ? informational[..plus] : informational;
+    }
 
     public static int Main(string[] args)
     {
