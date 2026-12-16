@@ -389,6 +389,42 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
+    public void DisjointChannelAndLowBitMatch_DoesNotCountAsUnrestrictedWildcard()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = "DisjointChannelBit",
+                        BufferSizeKB = 64,
+                        LiveRateKBPerSec = 10,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            new EtwProviderSubscription
+                            {
+                                ProviderId = KnownCatalog.Win32kProvider,
+                                ProviderName = "Microsoft-Windows-Win32k",
+                                Level = 5,
+                                MatchAnyKeyword = 0x1,
+                                MatchAllKeyword = Win32kChannelKeyword
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id.StartsWith("ETW-SES-", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Win32kLevel5_MatchAllAndSpecificAny_TreatEquivalentAnyMasksTheSame()
     {
         static bool HasSessionFinding(AuditSnapshot snap) =>
