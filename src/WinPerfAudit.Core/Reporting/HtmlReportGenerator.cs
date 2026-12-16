@@ -94,7 +94,7 @@ public static class HtmlReportGenerator
         // Tab 2: ETW
         sb.AppendLine("<section id=\"tab-etw\" class=\"panel\">");
         sb.AppendLine($"<div class=\"card\"><h3>Active ETW Sessions ({s.Etw.TotalSessionCount}) — Combined Live Rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s</h3>");
-        sb.AppendLine("<table><thead><tr><th>Session Name</th><th class=\"num\">Live KB/s</th><th class=\"num\">Delta Bufs</th><th class=\"num\">Total MB</th><th class=\"num\">Buf KB</th><th class=\"num\">Lost</th><th>Notable Providers</th></tr></thead><tbody>");
+        sb.AppendLine("<table><thead><tr><th>Session Name</th><th class=\"num\">Live KB/s</th><th class=\"num\">Delta Bufs</th><th class=\"num\">Total MB</th><th class=\"num\">Buf KB</th><th class=\"num\">Alloc MiB</th><th class=\"num\">Lost</th><th>Notable Providers</th></tr></thead><tbody>");
         foreach (var sess in (s.Etw.Sessions ?? []).OrderByDescending(x => x.LiveRateKBPerSec).ThenByDescending(x => x.TotalWrittenMB))
         {
             var rowCls = sess.LiveRateKBPerSec >= 500 ? "row-bad" : sess.LiveRateKBPerSec >= 100 ? "row-warn" : "";
@@ -102,7 +102,10 @@ public static class HtmlReportGenerator
                 ? "<span class=\"muted\">—</span>"
                 : string.Join("<br>", sess.Providers.Take(5).Select(p =>
                     $"{E(p.ProviderName)} <span class=\"muted\">(L{p.Level}, 0x{p.MatchAnyKeyword:X})</span>"));
-            sb.AppendLine($"<tr class=\"{rowCls}\"><td><strong>{E(sess.Name)}</strong></td><td class=\"num\">{sess.LiveRateKBPerSec:F1}</td><td class=\"num\">{sess.DeltaBuffers:N0}</td><td class=\"num\">{sess.TotalWrittenMB:N1}</td><td class=\"num\">{sess.BufferSizeKB}</td><td class=\"num\">{sess.EventsLost:N0}</td><td>{provText}</td></tr>");
+            string allocText = sess.NumberOfBuffers == 0
+                ? "<span class=\"muted\">—</span>"
+                : $"{sess.AllocatedBufferMiB:F2}";
+            sb.AppendLine($"<tr class=\"{rowCls}\"><td><strong>{E(sess.Name)}</strong></td><td class=\"num\">{sess.LiveRateKBPerSec:F1}</td><td class=\"num\">{sess.DeltaBuffers:N0}</td><td class=\"num\">{sess.TotalWrittenMB:N1}</td><td class=\"num\">{sess.BufferSizeKB}</td><td class=\"num\">{allocText}</td><td class=\"num\">{sess.EventsLost:N0}</td><td>{provText}</td></tr>");
         }
         sb.AppendLine("</tbody></table></div></section>");
 
@@ -191,7 +194,7 @@ public static class HtmlReportGenerator
         if (!d.EtwComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>ETW session comparison skipped because enumeration failed on one or both snapshots. Health scores exclude ETW findings so a failed query cannot look like remediation.</p></div>");
         if (!d.PagingComparisonComplete)
-            sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration was not observed on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
+            sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
 
         sb.AppendLine("<div class=\"card\"><h3>Key Metric Deltas</h3><table><thead><tr><th>Metric</th><th class=\"num\">Before</th><th class=\"num\">After</th><th class=\"num\">Delta</th><th>Status</th></tr></thead><tbody>");
         foreach (var m in d.KeyMetrics)
@@ -213,6 +216,15 @@ public static class HtmlReportGenerator
         {
             sb.AppendLine($"<div class=\"card sev-high\"><h3>Newly Introduced Findings ({d.IntroducedFindings.Count})</h3><ul>");
             foreach (var f in d.IntroducedFindings)
+                sb.AppendLine($"<li><strong>[{E(f.Severity.ToString())}] {E(f.Id)}</strong> — {E(f.Title)}: {E(f.Summary)}</li>");
+            sb.AppendLine("</ul></div>");
+        }
+
+        if (d.ConfirmedAfterOnlyFindings.Count > 0)
+        {
+            sb.AppendLine($"<div class=\"card\"><h3>Confirmed in After Only ({d.ConfirmedAfterOnlyFindings.Count})</h3>");
+            sb.AppendLine("<p>These findings are confirmed in the after snapshot with live evidence, but the baseline paging state was inconclusive so onset timing is unknown.</p><ul>");
+            foreach (var f in d.ConfirmedAfterOnlyFindings)
                 sb.AppendLine($"<li><strong>[{E(f.Severity.ToString())}] {E(f.Id)}</strong> — {E(f.Title)}: {E(f.Summary)}</li>");
             sb.AppendLine("</ul></div>");
         }

@@ -10,7 +10,14 @@ public static class SnapshotDiffer
             && after.Etw.EnumerationSucceeded == true
             && before.Etw.Sessions is not null
             && after.Etw.Sessions is not null;
-        bool pagingComparable = before.Memory.PagingConfigurationAvailable && after.Memory.PagingConfigurationAvailable;
+        static bool Mem001Comparable(MemoryData memory) =>
+            memory.PagingConfigurationAvailable && memory.SystemCommitAvailable;
+
+        static bool Mem001PagingStateConclusive(MemoryData memory) =>
+            Mem001Comparable(memory) || RuleEngine.Mem001RuledOutByRegistry(memory);
+
+        bool pagingComparable = Mem001PagingStateConclusive(before.Memory)
+            && Mem001PagingStateConclusive(after.Memory);
 
         var metrics = new List<MetricDelta>
         {
@@ -86,11 +93,31 @@ public static class SnapshotDiffer
         bool IncludeFinding(AuditFinding f) =>
             (etwComparable || !IsEtwFinding(f)) && (pagingComparable || !IsMem001(f));
 
+        static bool IncludeMem001Resolved(AuditFinding f, MemoryData afterMemory) =>
+            !IsMem001(f)
+            || Mem001Comparable(afterMemory)
+            || RuleEngine.Mem001RuledOutByRegistry(afterMemory);
+
+        static bool IncludeMem001Introduced(AuditFinding f, MemoryData beforeMemory, MemoryData afterMemory) =>
+            !IsMem001(f)
+            || (Mem001Comparable(afterMemory)
+                && beforeMemory.PagingConfigurationAvailable
+                && !RuleEngine.IsMem001EvaluationIncomplete(beforeMemory));
+
+        bool IncludeNonMem001Finding(AuditFinding f) =>
+            etwComparable || !IsEtwFinding(f);
+
         var resolved = before.Findings
-            .Where(f => !afterById.ContainsKey(f.Id) && IncludeFinding(f))
+            .Where(f => !afterById.ContainsKey(f.Id)
+                && (IsMem001(f)
+                    ? IncludeMem001Resolved(f, after.Memory)
+                    : IncludeNonMem001Finding(f)))
             .ToList();
         var introduced = after.Findings
-            .Where(f => !beforeById.ContainsKey(f.Id) && IncludeFinding(f))
+            .Where(f => !beforeById.ContainsKey(f.Id)
+                && (IsMem001(f)
+                    ? IncludeMem001Introduced(f, before.Memory, after.Memory)
+                    : IncludeNonMem001Finding(f)))
             .ToList();
         var worsened = new List<AuditFinding>();
         var persisting = new List<AuditFinding>();
@@ -105,6 +132,12 @@ public static class SnapshotDiffer
             else
                 persisting.Add(afterFinding);
         }
+
+        var confirmedAfterOnly = after.Findings
+            .Where(f => IsMem001(f)
+                && Mem001Comparable(after.Memory)
+                && RuleEngine.IsMem001EvaluationIncomplete(before.Memory))
+            .ToList();
 
         var scoreBeforeFindings = before.Findings.Where(IncludeFinding).ToList();
         var scoreAfterFindings = after.Findings.Where(IncludeFinding).ToList();
@@ -124,7 +157,8 @@ public static class SnapshotDiffer
             ResolvedFindings = resolved,
             IntroducedFindings = introduced,
             WorsenedFindings = worsened,
-            PersistingFindings = persisting
+            PersistingFindings = persisting,
+            ConfirmedAfterOnlyFindings = confirmedAfterOnly
         };
     }
 

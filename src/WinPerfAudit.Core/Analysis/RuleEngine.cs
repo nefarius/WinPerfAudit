@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using WinPerfAudit.Core.Models;
 
@@ -5,6 +6,22 @@ namespace WinPerfAudit.Core.Analysis;
 
 public static class RuleEngine
 {
+    /// <summary>
+    /// Registry paging configuration suggests no pagefile, but live commit/pagefile size could not be measured.
+    /// </summary>
+    public static bool IsMem001EvaluationIncomplete(MemoryData mem) =>
+        mem.PagingConfigurationAvailable
+        && !mem.SystemCommitAvailable
+        && !mem.AutomaticManagedPagefile
+        && mem.ConfiguredPagingFiles.Count == 0;
+
+    /// <summary>
+    /// Observed paging registry configuration rules out a disabled pagefile (MEM-001), even without live commit metrics.
+    /// </summary>
+    public static bool Mem001RuledOutByRegistry(MemoryData mem) =>
+        mem.PagingConfigurationAvailable
+        && (mem.AutomaticManagedPagefile || mem.ConfiguredPagingFiles.Count > 0);
+
     public static AuditSnapshot Evaluate(AuditSnapshot snapshot)
     {
         var findings = new List<AuditFinding>();
@@ -104,6 +121,7 @@ public static class RuleEngine
         var mem = s.Memory;
 
         if (mem.PagingConfigurationAvailable
+            && mem.SystemCommitAvailable
             && !mem.AutomaticManagedPagefile
             && mem.ConfiguredPagingFiles.Count == 0
             && mem.ActivePagefileSizeMiB < 1.0)
@@ -210,16 +228,21 @@ public static class RuleEngine
     {
         foreach (var session in s.Etw.Sessions ?? [])
         {
-            bool highRate = session.LiveRateKBPerSec >= 500.0;
-            var badProviders = session.Providers
-                .Where(p => KnownCatalog.IsHighVolumeProvider(p.ProviderId, p.ProviderName)
-                            && (p.Level >= 5 || p.MatchAnyKeyword == ulong.MaxValue || p.MatchAnyKeyword == 0))
-                .ToList();
+            var badProviders = session.Providers.Where(IsOverSubscribedProvider).ToList();
+            double buffersPerSec = session.BufferSizeKB > 0
+                ? session.LiveRateKBPerSec / session.BufferSizeKB
+                : 0;
+            bool sustainedFlushRate = session.LiveRateKBPerSec >= 500.0 && buffersPerSec >= 8.0;
+            bool runawayFlushRate = session.LiveRateKBPerSec >= 2000.0 && buffersPerSec >= 16.0;
+            bool builtIn = KnownCatalog.IsBuiltInWindowsSession(session.Name);
+            bool highRate = builtIn
+                ? runawayFlushRate || (sustainedFlushRate && badProviders.Count > 0)
+                : sustainedFlushRate;
 
             if (!highRate && badProviders.Count == 0)
                 continue;
 
-            var severity = session.LiveRateKBPerSec >= 2000.0
+            var severity = session.LiveRateKBPerSec >= 2000.0 && (highRate || badProviders.Count > 0)
                 ? Severity.Critical
                 : (highRate || badProviders.Any(p => p.ProviderId == KnownCatalog.Win32kProvider || p.ProviderId == KnownCatalog.NtKernelTraceProvider))
                     ? Severity.High
@@ -228,9 +251,15 @@ public static class RuleEngine
             var evidence = new List<string>
             {
                 $"Session: '{session.Name}' (LoggerId={session.LoggerId}, BufferSize={session.BufferSizeKB} KB, RealTime={session.IsRealTime})",
-                $"Live idle throughput: {session.LiveRateKBPerSec:F1} KB/s ({session.LiveRateKBPerSec / 1024.0:F2} MB/s, +{session.DeltaBuffers} buffers during sample)",
+                $"Live idle throughput: {session.LiveRateKBPerSec:F1} KB/s ({session.LiveRateKBPerSec / 1024.0:F2} MB/s, +{session.DeltaBuffers} buffers, {buffersPerSec:F2} buffers/s)",
                 $"Cumulative volume since start: {session.TotalWrittenMB:N1} MB ({session.BuffersWrittenEnd:N0} buffers, EventsLost={session.EventsLost})"
             };
+
+            if (session.FlushTimer == 1)
+                evidence.Add("Rate counts full flushed buffer capacity (flush timer 1s), not payload bytes.");
+
+            if (session.NumberOfBuffers > 0)
+                evidence.Add($"Allocated session buffers: {session.AllocatedBufferMiB:F2} MiB ({session.NumberOfBuffers} x {session.BufferSizeKB} KB)");
 
             foreach (var p in badProviders)
             {
@@ -261,7 +290,7 @@ public static class RuleEngine
 
             findings.Add(new AuditFinding
             {
-                Id = highRate ? $"ETW-RATE-{SanitizeId(session.Name)}" : $"ETW-SUB-{SanitizeId(session.Name)}",
+                Id = $"ETW-SES-{SanitizeId(session.Name)}",
                 Severity = severity,
                 Category = "ETW Tracing",
                 Title = highRate
@@ -276,24 +305,86 @@ public static class RuleEngine
         }
 
         var etwPool = s.KernelPool.TopNonPagedTags.FirstOrDefault(t => t.Tag == "EtwB");
-        if (s.Etw.TotalSessionCount >= 55 || (etwPool is not null && etwPool.NonPagedMiB >= 140.0))
+        bool manySessions = s.Etw.TotalSessionCount >= 55;
+        bool heavyPool = etwPool is not null && etwPool.NonPagedMiB >= 140.0;
+        if (manySessions || heavyPool)
         {
+            string title = (manySessions, heavyPool) switch
+            {
+                (true, true) => $"Elevated ETW session count and kernel buffer pool ({s.Etw.TotalSessionCount} sessions, {etwPool!.NonPagedMiB:F1} MiB EtwB)",
+                (true, false) => $"Elevated active ETW session count ({s.Etw.TotalSessionCount} sessions)",
+                _ => $"Elevated ETW kernel buffer pool ({etwPool!.NonPagedMiB:F1} MiB EtwB)"
+            };
+
+            var evidence = new List<string>
+            {
+                $"Active ETW sessions: {s.Etw.TotalSessionCount}",
+                $"Combined live ETW idle rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s",
+                etwPool is not null ? $"EtwB Non-Paged Pool: {etwPool.NonPagedMiB:F1} MiB" : "EtwB pool tag not in top list"
+            };
+            evidence.AddRange((s.Etw.Sessions ?? [])
+                .Where(x => x.AllocatedBufferMiB > 0)
+                .OrderByDescending(x => x.AllocatedBufferMiB)
+                .Take(5)
+                .Select(x => $"Top buffer allocation: '{x.Name}' {x.AllocatedBufferMiB:F2} MiB ({x.NumberOfBuffers} x {x.BufferSizeKB} KB)"));
+
             findings.Add(new AuditFinding
             {
                 Id = "ETW-003",
                 Severity = Severity.Low,
                 Category = "ETW Tracing",
-                Title = $"Elevated active ETW session count ({s.Etw.TotalSessionCount} sessions)",
+                Title = title,
                 Summary = "A large number of concurrent ETW sessions increases non-paged kernel buffer memory (EtwB) and event dispatch overhead.",
-                Evidence =
-                [
-                    $"Active ETW sessions: {s.Etw.TotalSessionCount}",
-                    $"Combined live ETW idle rate: {s.Etw.TotalLiveRateKBPerSec:F1} KB/s",
-                    etwPool is not null ? $"EtwB Non-Paged Pool: {etwPool.NonPagedMiB:F1} MiB" : "EtwB pool tag not in top list"
-                ],
+                Evidence = evidence,
                 RemediationCommands = ["logman query -ets"]
             });
         }
+    }
+
+    private static bool IsOverSubscribedProvider(EtwProviderSubscription p)
+    {
+        if (!KnownCatalog.IsHighVolumeProvider(p.ProviderId, p.ProviderName))
+            return false;
+
+        const ulong channelMask = 0xFFFF_0000_0000_0000UL;
+        ulong effective = GetEffectiveKeywordMask(p, out bool unrestrictedWildcard);
+
+        if (unrestrictedWildcard)
+            return true;
+
+        if (effective == 0)
+            return false;
+
+        ulong lower48 = effective & ~channelMask;
+        if (lower48 == 0)
+            return false;
+
+        return p.Level >= 5 && BitOperations.PopCount(lower48) >= 8;
+    }
+
+    private static ulong GetEffectiveKeywordMask(EtwProviderSubscription p, out bool unrestrictedWildcard)
+    {
+        unrestrictedWildcard = false;
+
+        if (p.MatchAllKeyword == 0)
+        {
+            if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
+            {
+                unrestrictedWildcard = true;
+                return p.MatchAnyKeyword;
+            }
+
+            return p.MatchAnyKeyword;
+        }
+
+        ulong matchAny = p.MatchAnyKeyword == 0 ? ulong.MaxValue : p.MatchAnyKeyword;
+        if (matchAny == ulong.MaxValue)
+            return p.MatchAllKeyword;
+
+        if ((p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
+            return p.MatchAnyKeyword;
+
+        return p.MatchAllKeyword & p.MatchAnyKeyword;
     }
 
     private static void EvaluateCpuAndInterrupts(AuditSnapshot s, List<AuditFinding> findings)

@@ -14,7 +14,7 @@ public static class ConsoleRenderer
         output.WriteLine($"Captured: {s.CapturedUtc:yyyy-MM-dd HH:mm:ss} UTC | Elevated: {(s.IsElevated ? "Yes" : "No (partial)")} | Uptime: {TimeSpan.FromSeconds(s.System.UptimeSeconds):dd\\.hh\\:mm\\:ss}");
         output.WriteLine($"Hardware: {s.System.Manufacturer} {s.System.Model} | {s.System.CpuName} ({s.System.LogicalProcessorCount} LPs)");
         output.WriteLine($"OS:       {s.System.OsProductName} ({s.System.OsBuild}) | BIOS: {s.System.BiosVersion}");
-        output.WriteLine($"Health:   {C($"1;{scoreColor}", $"{s.HealthScore}/100")}  (Critical: {s.Findings.Count(f => f.Severity == Severity.Critical)}, High: {s.Findings.Count(f => f.Severity == Severity.High)}, Medium: {s.Findings.Count(f => f.Severity == Severity.Medium)})");
+        output.WriteLine($"Health:   {C($"1;{scoreColor}", $"{s.HealthScore}/100")}  (Critical: {s.Findings.Count(f => f.Severity == Severity.Critical)}, High: {s.Findings.Count(f => f.Severity == Severity.High)}, Medium: {s.Findings.Count(f => f.Severity == Severity.Medium)}, Low: {s.Findings.Count(f => f.Severity == Severity.Low)})");
         output.WriteLine();
 
         output.WriteLine(C("1", "Key Idle Telemetry:"));
@@ -46,8 +46,12 @@ public static class ConsoleRenderer
                 };
                 output.WriteLine($"  [{C(sevCol, f.Severity.ToString().ToUpperInvariant().PadRight(8))}] {f.Id} — {C("1", f.Title)}");
                 output.WriteLine($"             {f.Summary}");
-                foreach (var ev in f.Evidence.Take(4))
+                const int maxEvidence = 6;
+                foreach (var ev in f.Evidence.Take(maxEvidence))
                     output.WriteLine($"               • {ev}");
+                int hiddenEvidence = f.Evidence.Count - maxEvidence;
+                if (hiddenEvidence > 0)
+                    output.WriteLine($"               • ... (+{hiddenEvidence} more in HTML/JSON)");
                 if (f.RemediationCommands.Count > 0)
                 {
                     output.WriteLine($"               {C("32", "Fix:")} {f.RemediationCommands[0]}");
@@ -77,7 +81,7 @@ public static class ConsoleRenderer
         if (!diff.EtwComparisonComplete)
             output.WriteLine(C("33", "ETW session comparison skipped (enumeration failed on one or both snapshots). Health scores exclude ETW findings."));
         if (!diff.PagingComparisonComplete)
-            output.WriteLine(C("33", "Paging comparison skipped (configuration was not observed on one or both snapshots). Health scores exclude MEM-001."));
+            output.WriteLine(C("33", "Paging comparison skipped (configuration or live commit metrics were unavailable on one or both snapshots). Health scores exclude MEM-001."));
         output.WriteLine();
 
         output.WriteLine(C("1", $"{"Metric",-32} {"Before",12} {"After",12} {"Delta",12}  Status"));
@@ -107,6 +111,14 @@ public static class ConsoleRenderer
             output.WriteLine(C("1;31", $"New Findings Introduced ({diff.IntroducedFindings.Count}):"));
             foreach (var f in diff.IntroducedFindings)
                 output.WriteLine($"  ✗ [{f.Severity}] {f.Id}: {f.Title}");
+        }
+
+        if (diff.ConfirmedAfterOnlyFindings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1;33", $"Confirmed in After Only ({diff.ConfirmedAfterOnlyFindings.Count}) — baseline paging inconclusive:"));
+            foreach (var f in diff.ConfirmedAfterOnlyFindings)
+                output.WriteLine($"  ? [{f.Severity}] {f.Id}: {f.Title}");
         }
 
         if (diff.WorsenedFindings.Count > 0)

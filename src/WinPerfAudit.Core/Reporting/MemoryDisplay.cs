@@ -1,3 +1,4 @@
+using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 
 namespace WinPerfAudit.Core.Reporting;
@@ -12,7 +13,11 @@ internal static class MemoryDisplay
     public static string PagefileLabel(MemoryData m)
     {
         if (!PagingFileConfigured(m))
+        {
+            if (RuleEngine.IsMem001EvaluationIncomplete(m))
+                return "Unconfirmed (registry empty; commit unmeasured)";
             return "Disabled";
+        }
         if (m.SystemCommitAvailable && m.ActivePagefileSizeMiB > 0)
             return $"{m.ActivePagefileSizeMiB / 1024.0:F2} GiB";
         return m.AutomaticManagedPagefile ? "System-managed" : "Configured";
