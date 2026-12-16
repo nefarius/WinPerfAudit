@@ -785,6 +785,79 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("... (+3 more in HTML/JSON)", console, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, false, null, null, false)]
+    [InlineData(false, true, null, null, false)]
+    [InlineData(false, false, "1", null, false)]
+    [InlineData(false, false, " ", "xterm-256color", false)]
+    [InlineData(false, false, "", null, true)]
+    [InlineData(false, false, null, "dumb", false)]
+    [InlineData(false, false, null, "DUMB", false)]
+    [InlineData(false, false, null, "xterm-256color", true)]
+    [InlineData(false, false, null, null, true)]
+    public void ConsoleColorPolicy_HonorsFlagRedirectNoColorAndDumbTerm(
+        bool noColorFlag,
+        bool isOutputRedirected,
+        string? noColorEnv,
+        string? termEnv,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            ConsoleColorPolicy.ShouldAttemptColor(noColorFlag, isOutputRedirected, noColorEnv, termEnv));
+    }
+
+    [Fact]
+    public void ConsoleRenderer_EmitsAnsiWhenColorEnabledAndOmitsItWhenDisabled()
+    {
+        var snap = new AuditSnapshot
+        {
+            ToolVersion = "1.0.3",
+            System = new SystemInfoData { MachineName = "HP-6560b" },
+            HealthScore = 54,
+            Findings =
+            [
+                new AuditFinding
+                {
+                    Id = "CPU-001",
+                    Severity = Severity.Critical,
+                    Title = "Elevated idle CPU",
+                    Summary = "High kernel time.",
+                    RemediationCommands = ["Check DV-001"]
+                }
+            ]
+        };
+
+        using var plain = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, plain, useColor: false);
+        Assert.DoesNotContain("\x1b[", plain.ToString(), StringComparison.Ordinal);
+
+        using var colored = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, colored, useColor: true);
+        string audit = colored.ToString();
+        Assert.Contains("\x1b[1;36m", audit, StringComparison.Ordinal);
+        Assert.Contains("\x1b[1;31m", audit, StringComparison.Ordinal);
+        Assert.Contains("\x1b[0m", audit, StringComparison.Ordinal);
+
+        var diff = new SnapshotDiff
+        {
+            BeforeLabel = "before.json",
+            AfterLabel = "after.json",
+            HealthScoreBefore = 40,
+            HealthScoreAfter = 90,
+            KeyMetrics = [new MetricDelta("Idle CPU", "%", 20, 2, LowerIsBetter: true)]
+        };
+
+        using var plainDiff = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, plainDiff, useColor: false);
+        Assert.DoesNotContain("\x1b[", plainDiff.ToString(), StringComparison.Ordinal);
+
+        using var coloredDiff = new StringWriter();
+        ConsoleRenderer.RenderDiff(diff, coloredDiff, useColor: true);
+        Assert.Contains("\x1b[1;36m", coloredDiff.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\x1b[1;32m", coloredDiff.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void HtmlReport_ShowsAllocatedBuffersAndDashForLegacySessions()
     {
