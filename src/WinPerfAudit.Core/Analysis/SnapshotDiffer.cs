@@ -18,6 +18,9 @@ public static class SnapshotDiffer
 
         bool pagingComparable = Mem001PagingStateConclusive(before.Memory)
             && Mem001PagingStateConclusive(after.Memory);
+        bool processObserverComparable = ProcessObserverFilter.ProcessObserverReportingComparable(
+            before.Processes,
+            after.Processes);
 
         var metrics = new List<MetricDelta>
         {
@@ -90,8 +93,14 @@ public static class SnapshotDiffer
         static bool IsMem001(AuditFinding f) =>
             f.Id.Equals("MEM-001", StringComparison.OrdinalIgnoreCase);
 
+        static bool IsProcessObserverFinding(AuditFinding f) =>
+            f.Id.StartsWith("PROC-IO-", StringComparison.OrdinalIgnoreCase)
+            || f.Id.StartsWith("PROC-CPU-", StringComparison.OrdinalIgnoreCase);
+
         bool IncludeFinding(AuditFinding f) =>
-            (etwComparable || !IsEtwFinding(f)) && (pagingComparable || !IsMem001(f));
+            (etwComparable || !IsEtwFinding(f))
+            && (pagingComparable || !IsMem001(f))
+            && (processObserverComparable || !IsProcessObserverFinding(f));
 
         static bool IncludeMem001Resolved(AuditFinding f, MemoryData afterMemory) =>
             !IsMem001(f)
@@ -107,24 +116,33 @@ public static class SnapshotDiffer
         bool IncludeNonMem001Finding(AuditFinding f) =>
             etwComparable || !IsEtwFinding(f);
 
-        var resolved = before.Findings
-            .Where(f => !afterById.ContainsKey(f.Id)
-                && (IsMem001(f)
-                    ? IncludeMem001Resolved(f, after.Memory)
-                    : IncludeNonMem001Finding(f)))
-            .ToList();
-        var introduced = after.Findings
-            .Where(f => !beforeById.ContainsKey(f.Id)
-                && (IsMem001(f)
-                    ? IncludeMem001Introduced(f, before.Memory, after.Memory)
-                    : IncludeNonMem001Finding(f)))
-            .ToList();
+        bool IncludeResolvedFinding(AuditFinding f) =>
+            !afterById.ContainsKey(f.Id)
+            && (IsMem001(f)
+                ? IncludeMem001Resolved(f, after.Memory)
+                : IsProcessObserverFinding(f)
+                    ? processObserverComparable && IncludeNonMem001Finding(f)
+                    : IncludeNonMem001Finding(f));
+
+        bool IncludeIntroducedFinding(AuditFinding f) =>
+            !beforeById.ContainsKey(f.Id)
+            && (IsMem001(f)
+                ? IncludeMem001Introduced(f, before.Memory, after.Memory)
+                : IsProcessObserverFinding(f)
+                    ? processObserverComparable && IncludeNonMem001Finding(f)
+                    : IncludeNonMem001Finding(f));
+
+        var resolved = before.Findings.Where(IncludeResolvedFinding).ToList();
+        var introduced = after.Findings.Where(IncludeIntroducedFinding).ToList();
         var worsened = new List<AuditFinding>();
         var persisting = new List<AuditFinding>();
 
         foreach (var afterFinding in after.Findings)
         {
             if (!beforeById.TryGetValue(afterFinding.Id, out var beforeFinding))
+                continue;
+
+            if (IsProcessObserverFinding(afterFinding) && !processObserverComparable)
                 continue;
 
             if (afterFinding.Severity > beforeFinding.Severity)
@@ -152,6 +170,7 @@ public static class SnapshotDiffer
             HealthScoreAfter = RuleEngine.ComputeHealthScore(scoreAfterFindings),
             EtwComparisonComplete = etwComparable,
             PagingComparisonComplete = pagingComparable,
+            ProcessObserverComparisonComplete = processObserverComparable,
             KeyMetrics = metrics,
             EtwChanges = etwChanges,
             ResolvedFindings = resolved,

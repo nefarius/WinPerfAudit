@@ -4,9 +4,21 @@ namespace WinPerfAudit.Native;
 
 internal static partial class NtDll
 {
+    public const int ProcessBasicInformation = 0;
     public const int SystemPoolTagInformation = 22;
     public const int SystemVerifierInformation = 51;
     public const int STATUS_INFO_LENGTH_MISMATCH = unchecked((int)0xC0000004);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PROCESS_BASIC_INFORMATION
+    {
+        public int ExitStatus;
+        public IntPtr PebBaseAddress;
+        public nuint AffinityMask;
+        public int BasePriority;
+        public nuint UniqueProcessId;
+        public nuint InheritedFromUniqueProcessId;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct SYSTEM_POOLTAG
@@ -37,5 +49,13 @@ internal static partial class NtDll
         int SystemInformationClass,
         IntPtr SystemInformation,
         uint SystemInformationLength,
+        out uint ReturnLength);
+
+    [LibraryImport("ntdll.dll")]
+    public static partial int NtQueryInformationProcess(
+        IntPtr ProcessHandle,
+        int ProcessInformationClass,
+        out PROCESS_BASIC_INFORMATION ProcessInformation,
+        uint ProcessInformationLength,
         out uint ReturnLength);
 }

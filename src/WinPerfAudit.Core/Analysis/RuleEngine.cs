@@ -438,7 +438,14 @@ public static class RuleEngine
 
     private static void EvaluateProcesses(AuditSnapshot s, List<AuditFinding> findings)
     {
-        foreach (var proc in s.Processes.TopByIoOtherOps.Where(p => p.IoOtherOpsPerSec >= 300.0 && p.Pid > 4).Take(5))
+        var excludedPids = s.Processes.ExcludedObserverPids is { Count: > 0 }
+            ? new HashSet<int>(s.Processes.ExcludedObserverPids)
+            : null;
+
+        bool IsEligible(ProcessSample p) =>
+            p.Pid > 4 && (excludedPids is null || !excludedPids.Contains(p.Pid));
+
+        foreach (var proc in (s.Processes.TopByIoOtherOps ?? []).Where(p => IsEligible(p) && p.IoOtherOpsPerSec >= 300.0).Take(5))
         {
             findings.Add(new AuditFinding
             {
@@ -460,7 +467,7 @@ public static class RuleEngine
             });
         }
 
-        foreach (var proc in s.Processes.TopByLiveCpu.Where(p => p.LiveCpuPercent >= 5.0 && p.Pid > 4).Take(3))
+        foreach (var proc in (s.Processes.TopByLiveCpu ?? []).Where(p => IsEligible(p) && p.LiveCpuPercent >= 5.0).Take(3))
         {
             findings.Add(new AuditFinding
             {

@@ -182,19 +182,24 @@ public static class HtmlReportGenerator
         sb.AppendLine("<body><div class=\"wrap\">");
         sb.AppendLine("<header class=\"hero\">");
         sb.AppendLine($"  <div><div class=\"eyebrow\">WinPerfAudit Before / After Comparison</div><h1>Snapshot Diff</h1><p class=\"sub\"><strong>Before:</strong> {E(d.BeforeLabel)}<br><strong>After:</strong> {E(d.AfterLabel)}</p></div>");
-        string scoreLbl = (d.EtwComparisonComplete, d.PagingComparisonComplete) switch
-        {
-            (true, true) => $"Delta {d.HealthScoreDelta:+#;-#;0}",
-            (false, true) => "Comparable excl. ETW",
-            (true, false) => "Comparable excl. paging",
-            (false, false) => "Comparable excl. ETW/paging"
-        };
+        var scoreExclusions = new List<string>();
+        if (!d.EtwComparisonComplete)
+            scoreExclusions.Add("ETW");
+        if (!d.PagingComparisonComplete)
+            scoreExclusions.Add("paging");
+        if (!d.ProcessObserverComparisonComplete)
+            scoreExclusions.Add("process observer");
+        string scoreLbl = scoreExclusions.Count == 0
+            ? $"Delta {d.HealthScoreDelta:+#;-#;0}"
+            : $"Comparable excl. {string.Join("/", scoreExclusions)}";
         sb.AppendLine($"  <div class=\"score-box\" style=\"border-color:{deltaColor}\"><div class=\"score-val\" style=\"color:{deltaColor}\">{d.HealthScoreBefore} → {d.HealthScoreAfter}</div><div class=\"score-lbl\">{scoreLbl}</div></div>");
         sb.AppendLine("</header>");
         if (!d.EtwComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>ETW session comparison skipped because enumeration failed on one or both snapshots. Health scores exclude ETW findings so a failed query cannot look like remediation.</p></div>");
         if (!d.PagingComparisonComplete)
             sb.AppendLine("<div class=\"card\"><p>Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots. Health scores exclude MEM-001 so missing coverage cannot look like a pagefile change.</p></div>");
+        if (!d.ProcessObserverComparisonComplete)
+            sb.AppendLine("<div class=\"card\"><p>Process observer comparison skipped because PROC-* reporting scope differs between snapshots (for example a legacy capture vs the current launcher-exclusion policy). Health scores exclude PROC-IO/PROC-CPU findings so visibility changes cannot look like remediation.</p></div>");
 
         sb.AppendLine("<div class=\"card\"><h3>Key Metric Deltas</h3><table><thead><tr><th>Metric</th><th class=\"num\">Before</th><th class=\"num\">After</th><th class=\"num\">Delta</th><th>Status</th></tr></thead><tbody>");
         foreach (var m in d.KeyMetrics)

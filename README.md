@@ -45,12 +45,14 @@ winperf-audit diff before.json after.json --html diff.html
 winperf-audit render snapshot.json --html report.html
 ```
 
+After upgrading the tool, **re-capture a baseline** if you rely on diff for per-process (`PROC-*`) findings. Older JSON snapshots lack `observerExclusionPolicy`; pairing them with a current capture makes process comparison incomplete (warned in output, exit code `1`) so launcher-exclusion changes are not mistaken for remediation. ETW, memory, and idle CPU metrics still diff normally.
+
 ### Exit Codes
 
 | Code | Meaning |
 |---:|---|
 | `0` | Clean / Info / Low / Medium findings only |
-| `1` | At least one High severity finding, inconclusive pagefile state in `audit` (empty paging config without live commit metrics), a High regression in `diff`, or an incomplete ETW or paging comparison in `diff` |
+| `1` | At least one High severity finding, inconclusive pagefile state in `audit` (empty paging config without live commit metrics), a High regression in `diff`, or an incomplete ETW, paging, or process-observer (PROC-*) scope comparison in `diff` (for example a pre-v1.0.2 baseline paired with a snapshot that records launcher exclusion policy) |
 | `2` | At least one Critical severity finding |
 
 ## Building from Source
