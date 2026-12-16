@@ -914,6 +914,40 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
+    public void CpuBoostPolicy_OrdersCandidatesBySchedulingClassBeforeUnparked()
+    {
+        // Mirrors Meteor Lake (Core Ultra 7 155H): LP E-cores (LP 20/21, Sched=0) share EfficiencyClass=0
+        // with E-cores (LP 2..9, Sched=1) and are often unparked at idle while E-cores are parked.
+        var candidates = new[]
+        {
+            new CpuBoostCandidate(Id: 276, Group: 0, LogicalProcessorIndex: 20, EfficiencyClass: 0, SchedulingClass: 0, IsParked: false),
+            new CpuBoostCandidate(Id: 258, Group: 0, LogicalProcessorIndex: 2, EfficiencyClass: 0, SchedulingClass: 1, IsParked: true),
+            new CpuBoostCandidate(Id: 259, Group: 0, LogicalProcessorIndex: 3, EfficiencyClass: 0, SchedulingClass: 1, IsParked: false),
+            new CpuBoostCandidate(Id: 260, Group: 0, LogicalProcessorIndex: 4, EfficiencyClass: 0, SchedulingClass: 1, IsParked: true)
+        };
+
+        var ordered = CpuBoostPolicy.OrderCandidatesForBoostProbe(candidates);
+
+        Assert.Equal([3, 2, 4, 20], ordered.Select(c => (int)c.LogicalProcessorIndex).ToArray());
+    }
+
+    [Fact]
+    public void CpuBoostPolicy_ResolvesPerCoreMaxMhzAndFallsBackForOtherGroups()
+    {
+        var maxMhzByLp = new Dictionary<uint, uint>
+        {
+            [0] = 1400,
+            [2] = 3800,
+            [20] = 2500
+        };
+
+        Assert.Equal(1400, CpuBoostPolicy.ResolveCoreNominalMHz(0, 0, maxMhzByLp, 2995));
+        Assert.Equal(3800, CpuBoostPolicy.ResolveCoreNominalMHz(0, 2, maxMhzByLp, 2995));
+        Assert.Equal(2995, CpuBoostPolicy.ResolveCoreNominalMHz(0, 9, maxMhzByLp, 2995));
+        Assert.Equal(2995, CpuBoostPolicy.ResolveCoreNominalMHz(1, 0, maxMhzByLp, 2995));
+    }
+
+    [Fact]
     public void MicrowinIdleEtw_FlagsPresentMonAndIgnoresBuiltInFlushNoise()
     {
         var evaluated = RuleEngine.Evaluate(CreateMicrowinIdleEtwSnapshot());
