@@ -113,6 +113,14 @@ public static class ConsoleRenderer
                 output.WriteLine($"  ✗ [{f.Severity}] {f.Id}: {f.Title}");
         }
 
+        if (diff.ConfirmedAfterOnlyFindings.Count > 0)
+        {
+            output.WriteLine();
+            output.WriteLine(C("1;33", $"Confirmed in After Only ({diff.ConfirmedAfterOnlyFindings.Count}) — baseline paging inconclusive:"));
+            foreach (var f in diff.ConfirmedAfterOnlyFindings)
+                output.WriteLine($"  ? [{f.Severity}] {f.Id}: {f.Title}");
+        }
+
         if (diff.WorsenedFindings.Count > 0)
         {
             output.WriteLine();

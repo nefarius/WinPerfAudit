@@ -423,7 +423,7 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains(after.Findings, f => f.Id == "MEM-001");
 
         var diff = SnapshotDiffer.Compare(before, after, "before.json", "after.json");
-        Assert.False(diff.PagingComparisonComplete);
+        Assert.True(diff.PagingComparisonComplete);
         Assert.Contains(diff.IntroducedFindings, f => f.Id == "MEM-001");
     }
 
@@ -465,6 +465,33 @@ public sealed class SnapshotDiffAndReportingTests
 
         var diff = SnapshotDiffer.Compare(before, after, "inconclusive-before.json", "confirmed-after.json");
         Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+        Assert.Contains(diff.ConfirmedAfterOnlyFindings, f => f.Id == "MEM-001");
+    }
+
+    [Fact]
+    public void SnapshotDiff_PagingComparable_WhenBothSnapshotsRuleOutMem001ByRegistryOnly()
+    {
+        static AuditSnapshot ManagedWithoutCommit() => RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        var diff = SnapshotDiffer.Compare(ManagedWithoutCommit(), ManagedWithoutCommit(), "a.json", "b.json");
+        Assert.True(diff.PagingComparisonComplete);
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+        Assert.Empty(diff.ConfirmedAfterOnlyFindings);
     }
 
     [Fact]

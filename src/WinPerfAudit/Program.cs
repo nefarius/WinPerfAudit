@@ -252,9 +252,14 @@ internal static class Program
         if (!diff.PagingComparisonComplete)
             Console.Error.WriteLine("Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots.");
 
+        bool blockingFindings = diff.IntroducedFindings
+            .Concat(diff.WorsenedFindings)
+            .Concat(diff.ConfirmedAfterOnlyFindings)
+            .Any(f => f.Severity >= Severity.High);
+
         return !diff.EtwComparisonComplete
             || !diff.PagingComparisonComplete
-            || diff.IntroducedFindings.Concat(diff.WorsenedFindings).Any(f => f.Severity >= Severity.High)
+            || blockingFindings
             ? 1
             : 0;
     }

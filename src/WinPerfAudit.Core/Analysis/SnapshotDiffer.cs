@@ -13,8 +13,11 @@ public static class SnapshotDiffer
         static bool Mem001Comparable(MemoryData memory) =>
             memory.PagingConfigurationAvailable && memory.SystemCommitAvailable;
 
-        bool pagingComparable = Mem001Comparable(before.Memory) && Mem001Comparable(after.Memory)
-            || Mem001Comparable(before.Memory) && RuleEngine.Mem001RuledOutByRegistry(after.Memory);
+        static bool Mem001PagingStateConclusive(MemoryData memory) =>
+            Mem001Comparable(memory) || RuleEngine.Mem001RuledOutByRegistry(memory);
+
+        bool pagingComparable = Mem001PagingStateConclusive(before.Memory)
+            && Mem001PagingStateConclusive(after.Memory);
 
         var metrics = new List<MetricDelta>
         {
@@ -130,6 +133,12 @@ public static class SnapshotDiffer
                 persisting.Add(afterFinding);
         }
 
+        var confirmedAfterOnly = after.Findings
+            .Where(f => IsMem001(f)
+                && Mem001Comparable(after.Memory)
+                && RuleEngine.IsMem001EvaluationIncomplete(before.Memory))
+            .ToList();
+
         var scoreBeforeFindings = before.Findings.Where(IncludeFinding).ToList();
         var scoreAfterFindings = after.Findings.Where(IncludeFinding).ToList();
 
@@ -148,7 +157,8 @@ public static class SnapshotDiffer
             ResolvedFindings = resolved,
             IntroducedFindings = introduced,
             WorsenedFindings = worsened,
-            PersistingFindings = persisting
+            PersistingFindings = persisting,
+            ConfirmedAfterOnlyFindings = confirmedAfterOnly
         };
     }
 

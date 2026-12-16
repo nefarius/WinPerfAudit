@@ -220,6 +220,15 @@ public static class HtmlReportGenerator
             sb.AppendLine("</ul></div>");
         }
 
+        if (d.ConfirmedAfterOnlyFindings.Count > 0)
+        {
+            sb.AppendLine($"<div class=\"card\"><h3>Confirmed in After Only ({d.ConfirmedAfterOnlyFindings.Count})</h3>");
+            sb.AppendLine("<p>These findings are confirmed in the after snapshot with live evidence, but the baseline paging state was inconclusive so onset timing is unknown.</p><ul>");
+            foreach (var f in d.ConfirmedAfterOnlyFindings)
+                sb.AppendLine($"<li><strong>[{E(f.Severity.ToString())}] {E(f.Id)}</strong> — {E(f.Title)}: {E(f.Summary)}</li>");
+            sb.AppendLine("</ul></div>");
+        }
+
         if (d.WorsenedFindings.Count > 0)
         {
             sb.AppendLine($"<div class=\"card sev-high\"><h3>Findings That Increased in Severity ({d.WorsenedFindings.Count})</h3><ul>");

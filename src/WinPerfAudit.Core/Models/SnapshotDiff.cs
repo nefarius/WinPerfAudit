@@ -18,6 +18,8 @@ public sealed record SnapshotDiff
     public IReadOnlyList<AuditFinding> IntroducedFindings { get; init; } = [];
     public IReadOnlyList<AuditFinding> WorsenedFindings { get; init; } = [];
     public IReadOnlyList<AuditFinding> PersistingFindings { get; init; } = [];
+    /// <summary>Present in the after snapshot with live evidence; baseline paging state was inconclusive so onset timing is unknown.</summary>
+    public IReadOnlyList<AuditFinding> ConfirmedAfterOnlyFindings { get; init; } = [];
 }
 
 public sealed record MetricDelta(
