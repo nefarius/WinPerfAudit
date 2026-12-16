@@ -21,6 +21,15 @@ internal static partial class Kernel32
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+
+        public long ToInt64() => ((long)dwHighDateTime << 32) | dwLowDateTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct IO_COUNTERS
     {
         public ulong ReadOperationCount;
@@ -70,6 +79,23 @@ internal static partial class Kernel32
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetProcessIoCounters(IntPtr hProcess, out IO_COUNTERS lpIoCounters);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetProcessTimes(
+        IntPtr hProcess,
+        out FILETIME lpCreationTime,
+        out FILETIME lpExitTime,
+        out FILETIME lpKernelTime,
+        out FILETIME lpUserTime);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool QueryFullProcessImageNameW(
+        IntPtr hProcess,
+        uint dwFlags,
+        char* lpExeName,
+        ref uint lpdwSize);
 
     [LibraryImport("kernel32.dll")]
     public static partial ulong GetTickCount64();

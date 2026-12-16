@@ -158,9 +158,16 @@ public sealed record EtwProviderSubscription
 
 public sealed record ProcessAuditData
 {
+    private readonly IReadOnlyList<int> _excludedObserverPids = [];
+
     public int TotalProcessCount { get; init; }
     public int TotalThreadCount { get; init; }
     public int TotalHandleCount { get; init; }
+    public IReadOnlyList<int> ExcludedObserverPids
+    {
+        get => _excludedObserverPids;
+        init => _excludedObserverPids = value ?? [];
+    }
     public IReadOnlyList<ProcessSample> TopByLiveCpu { get; init; } = [];
     public IReadOnlyList<ProcessSample> TopByIoOtherOps { get; init; } = [];
     public IReadOnlyList<ProcessSample> TopByCumulativeCpu { get; init; } = [];

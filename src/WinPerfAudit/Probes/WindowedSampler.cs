@@ -21,6 +21,7 @@ internal static class WindowedSampler
     private sealed record RawProcSample(
         int Pid,
         string Name,
+        long CreationTimeTicks,
         TimeSpan TotalCpu,
         long PrivateBytes,
         long WorkingSet,
@@ -74,6 +75,8 @@ internal static class WindowedSampler
         }
 
         // Capture t0 snapshots
+        int selfPid = Environment.ProcessId;
+        var excludedObservers = ProcessObserverFilter.ResolveExcludedObservers(selfPid, QueryProcessAncestryNode);
         var sw = Stopwatch.StartNew();
         var etwStart = QueryAllEtwSessions(warnings, out bool etwStartOk);
         var procStart = CaptureProcesses();
@@ -109,7 +112,7 @@ internal static class WindowedSampler
 
         var perfData = BuildPerfCounters(pdhCounters);
         var etwData = BuildEtwAudit(etwStart, etwEnd, elapsedSec, warnings, etwStartOk && etwEndOk);
-        var procData = BuildProcessAudit(procStart, procEnd, elapsedSec);
+        var procData = BuildProcessAudit(procStart, procEnd, elapsedSec, selfPid, excludedObservers);
 
         return (perfData, etwData, procData);
     }
@@ -506,6 +509,7 @@ internal static class WindowedSampler
                     try { handles = proc.HandleCount; } catch { }
 
                     ulong otherOps = 0, otherBytes = 0, rwOps = 0;
+                    long creationTicks = 0;
                     if (pid > 4)
                     {
                         IntPtr hProc = Kernel32.OpenProcess(Kernel32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
@@ -519,6 +523,9 @@ internal static class WindowedSampler
                                     otherBytes = io.OtherTransferCount;
                                     rwOps = io.ReadOperationCount + io.WriteOperationCount;
                                 }
+
+                                if (Kernel32.GetProcessTimes(hProc, out var ct, out _, out _, out _))
+                                    creationTicks = ct.ToInt64();
                             }
                             finally
                             {
@@ -527,7 +534,7 @@ internal static class WindowedSampler
                         }
                     }
 
-                    map[pid] = new RawProcSample(pid, name, cpu, priv, ws, threads, handles, otherOps, otherBytes, rwOps);
+                    map[pid] = new RawProcSample(pid, name, creationTicks, cpu, priv, ws, threads, handles, otherOps, otherBytes, rwOps);
                 }
                 catch
                 {
@@ -538,10 +545,62 @@ internal static class WindowedSampler
         return map;
     }
 
+    private static unsafe ProcessAncestryNode? QueryProcessAncestryNode(int pid)
+    {
+        if (pid <= 4)
+            return null;
+
+        IntPtr hProc = Kernel32.OpenProcess(Kernel32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (hProc == IntPtr.Zero)
+            return null;
+
+        try
+        {
+            if (NtDll.NtQueryInformationProcess(
+                    hProc,
+                    NtDll.ProcessBasicInformation,
+                    out var pbi,
+                    (uint)sizeof(NtDll.PROCESS_BASIC_INFORMATION),
+                    out _) != 0)
+            {
+                return null;
+            }
+
+            if (!Kernel32.GetProcessTimes(hProc, out var creationTime, out _, out _, out _))
+                return null;
+
+            long creationTicks = creationTime.ToInt64();
+            if (creationTicks <= 0)
+                return null;
+
+            int parentPid = pbi.InheritedFromUniqueProcessId is > 0 and <= int.MaxValue
+                ? (int)pbi.InheritedFromUniqueProcessId
+                : 0;
+
+            string name = "";
+            const int bufferChars = 1024;
+            uint len = bufferChars;
+            char* buf = stackalloc char[bufferChars];
+            if (Kernel32.QueryFullProcessImageNameW(hProc, 0, buf, ref len) && len > 0 && len <= bufferChars)
+            {
+                string fullPath = new string(buf, 0, (int)len);
+                name = Path.GetFileNameWithoutExtension(fullPath);
+            }
+
+            return new ProcessAncestryNode(pid, parentPid, name, creationTicks);
+        }
+        finally
+        {
+            Kernel32.CloseHandle(hProc);
+        }
+    }
+
     private static ProcessAuditData BuildProcessAudit(
         Dictionary<int, RawProcSample> start,
         Dictionary<int, RawProcSample> end,
-        double elapsedSec)
+        double elapsedSec,
+        int selfPid,
+        IReadOnlyDictionary<int, long> excludedObservers)
     {
         int lpCount = Math.Max(1, Environment.ProcessorCount);
         var samples = new List<ProcessSample>(end.Count);
@@ -554,7 +613,9 @@ internal static class WindowedSampler
             double ioOtherKBSec = 0;
             double ioRwOpsSec = 0;
 
-            if (start.TryGetValue(kv.Key, out var s) && string.Equals(s.Name, e.Name, StringComparison.OrdinalIgnoreCase))
+            if (start.TryGetValue(kv.Key, out var s)
+                && string.Equals(s.Name, e.Name, StringComparison.OrdinalIgnoreCase)
+                && (s.CreationTimeTicks == 0 || e.CreationTimeTicks == 0 || s.CreationTimeTicks == e.CreationTimeTicks))
             {
                 double deltaCpuSec = Math.Max(0, (e.TotalCpu - s.TotalCpu).TotalSeconds);
                 liveCpuPct = (deltaCpuSec / (elapsedSec * lpCount)) * 100.0;
@@ -583,15 +644,23 @@ internal static class WindowedSampler
             });
         }
 
+        var activeExcluded = ProcessObserverFilter.FilterActiveExcludedPids(
+            selfPid,
+            excludedObservers,
+            pid => end.TryGetValue(pid, out var sample) ? sample.CreationTimeTicks : null);
+
+        var reported = samples.Where(x => !activeExcluded.Contains(x.Pid)).ToList();
+
         return new ProcessAuditData
         {
             TotalProcessCount = samples.Count,
             TotalThreadCount = samples.Sum(x => x.Threads),
             TotalHandleCount = samples.Sum(x => x.Handles),
-            TopByLiveCpu = samples.Where(x => x.Pid > 0).OrderByDescending(x => x.LiveCpuPercent).Take(12).ToList(),
-            TopByIoOtherOps = samples.Where(x => x.Pid > 4).OrderByDescending(x => x.IoOtherOpsPerSec).Take(12).ToList(),
-            TopByCumulativeCpu = samples.Where(x => x.Pid > 0).OrderByDescending(x => x.CumulativeCpuSeconds).Take(12).ToList(),
-            TopByPrivateMemory = samples.Where(x => x.Pid > 0).OrderByDescending(x => x.PrivateMemoryMiB).Take(12).ToList()
+            ExcludedObserverPids = activeExcluded.OrderBy(p => p).ToList(),
+            TopByLiveCpu = reported.Where(x => x.Pid > 0).OrderByDescending(x => x.LiveCpuPercent).Take(12).ToList(),
+            TopByIoOtherOps = reported.Where(x => x.Pid > 4).OrderByDescending(x => x.IoOtherOpsPerSec).Take(12).ToList(),
+            TopByCumulativeCpu = reported.Where(x => x.Pid > 0).OrderByDescending(x => x.CumulativeCpuSeconds).Take(12).ToList(),
+            TopByPrivateMemory = reported.Where(x => x.Pid > 0).OrderByDescending(x => x.PrivateMemoryMiB).Take(12).ToList()
         };
     }
 }
