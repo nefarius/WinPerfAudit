@@ -287,6 +287,52 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
+    public void SnapshotDiff_DoesNotTreatNewProcessObserverExclusionAsResolvedProcFinding()
+    {
+        var processIo = new ProcessAuditData
+        {
+            TopByIoOtherOps =
+            [
+                new ProcessSample { Pid = 13036, Name = "dotnet", IoOtherOpsPerSec = 592, IoOtherKBPerSec = 37 }
+            ]
+        };
+        var memory = new MemoryData
+        {
+            TotalPhysicalMiB = 16384,
+            AvailablePhysicalMiB = 8192,
+            CommitUsedMiB = 4096,
+            CommitLimitMiB = 16384,
+            SystemCommitAvailable = true,
+            PagingConfigurationAvailable = true,
+            AutomaticManagedPagefile = true
+        };
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = processIo with { ExcludedObserverPids = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = memory,
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] },
+            Processes = processIo with { ExcludedObserverPids = [13036, 26884] }
+        });
+
+        Assert.Contains(before.Findings, f => f.Id == "PROC-IO-DOTNET");
+        Assert.DoesNotContain(after.Findings, f => f.Id == "PROC-IO-DOTNET");
+
+        var diff = SnapshotDiffer.Compare(before, after, "legacy-no-exclusion.json", "v1.0.2-exclusion.json");
+        Assert.False(diff.ProcessObserverComparisonComplete);
+        Assert.DoesNotContain(diff.ResolvedFindings, f => f.Id == "PROC-IO-DOTNET");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "PROC-IO-DOTNET");
+
+        var html = HtmlReportGenerator.GenerateDiffHtml(diff);
+        Assert.Contains("Process observer comparison skipped", html, StringComparison.Ordinal);
+        Assert.Contains("Comparable excl. process observer", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SnapshotDiff_DoesNotTreatMissingPagingCoverageAsResolvedPagefileFinding()
     {
         var before = RuleEngine.Evaluate(new AuditSnapshot

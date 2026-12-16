@@ -92,4 +92,16 @@ public static class ProcessObserverFilter
 
         return active;
     }
+
+    /// <summary>
+    /// True when both snapshots applied the same excluded-observer PID set for process reporting.
+    /// </summary>
+    public static bool ProcessObserverSetsComparable(
+        IReadOnlyList<int>? beforeExcluded,
+        IReadOnlyList<int>? afterExcluded)
+    {
+        var before = (beforeExcluded ?? []).OrderBy(x => x).ToArray();
+        var after = (afterExcluded ?? []).OrderBy(x => x).ToArray();
+        return before.SequenceEqual(after);
+    }
 }

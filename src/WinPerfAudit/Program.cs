@@ -251,6 +251,8 @@ internal static class Program
             Console.Error.WriteLine("ETW session comparison skipped because enumeration failed on one or both snapshots.");
         if (!diff.PagingComparisonComplete)
             Console.Error.WriteLine("Paging comparison skipped because configuration or live commit metrics were unavailable on one or both snapshots.");
+        if (!diff.ProcessObserverComparisonComplete)
+            Console.Error.WriteLine("Process observer comparison skipped because excluded launcher PID sets differ between snapshots.");
 
         bool blockingFindings = diff.IntroducedFindings
             .Concat(diff.WorsenedFindings)
@@ -259,6 +261,7 @@ internal static class Program
 
         return !diff.EtwComparisonComplete
             || !diff.PagingComparisonComplete
+            || !diff.ProcessObserverComparisonComplete
             || blockingFindings
             ? 1
             : 0;

@@ -82,6 +82,8 @@ public static class ConsoleRenderer
             output.WriteLine(C("33", "ETW session comparison skipped (enumeration failed on one or both snapshots). Health scores exclude ETW findings."));
         if (!diff.PagingComparisonComplete)
             output.WriteLine(C("33", "Paging comparison skipped (configuration or live commit metrics were unavailable on one or both snapshots). Health scores exclude MEM-001."));
+        if (!diff.ProcessObserverComparisonComplete)
+            output.WriteLine(C("33", "Process observer comparison skipped (excluded launcher PID sets differ between snapshots). Health scores exclude PROC-IO/PROC-CPU findings."));
         output.WriteLine();
 
         output.WriteLine(C("1", $"{"Metric",-32} {"Before",12} {"After",12} {"Delta",12}  Status"));
