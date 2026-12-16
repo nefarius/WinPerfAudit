@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
@@ -1116,14 +1117,29 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
-    public void Etw003Title_ReflectsSessionCountPoolOrBoth()
+    public void Etw003TitleAndSummary_ReflectSessionCountPoolOrBoth()
     {
         var countOnly = RuleEngine.Evaluate(new AuditSnapshot
         {
             Etw = new EtwAuditData { TotalSessionCount = 55, EnumerationSucceeded = true, Sessions = [] }
         });
-        Assert.Contains(countOnly.Findings, f =>
-            f.Id == "ETW-003" && f.Title.Contains("session count (55 sessions)", StringComparison.Ordinal));
+        var countOnlyFinding = Assert.Single(countOnly.Findings, f => f.Id == "ETW-003");
+        Assert.Contains("session count (55 sessions)", countOnlyFinding.Title, StringComparison.Ordinal);
+        Assert.Contains("concurrent ETW sessions", countOnlyFinding.Summary, StringComparison.Ordinal);
+
+        var poolOnly = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Etw = new EtwAuditData { TotalSessionCount = 53, EnumerationSucceeded = true, Sessions = [] },
+            KernelPool = new KernelPoolData
+            {
+                TopNonPagedTags = [new PoolTagUsage("EtwB", 148.1, 0, 1, 0, null)]
+            }
+        });
+        var poolOnlyFinding = Assert.Single(poolOnly.Findings, f => f.Id == "ETW-003");
+        string expectedPoolMiB = 148.1.ToString("F1", CultureInfo.CurrentCulture);
+        Assert.Contains($"kernel buffer pool ({expectedPoolMiB} MiB EtwB)", poolOnlyFinding.Title, StringComparison.Ordinal);
+        Assert.Contains("buffer allocations", poolOnlyFinding.Summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("concurrent ETW sessions", poolOnlyFinding.Summary, StringComparison.Ordinal);
 
         var both = RuleEngine.Evaluate(new AuditSnapshot
         {
@@ -1133,9 +1149,19 @@ public sealed class RuleEngineTests
                 TopNonPagedTags = [new PoolTagUsage("EtwB", 146.8, 0, 1, 0, null)]
             }
         });
-        Assert.Contains(both.Findings, f =>
-            f.Id == "ETW-003"
-            && f.Title.Contains("session count and kernel buffer pool", StringComparison.Ordinal));
+        var bothFinding = Assert.Single(both.Findings, f => f.Id == "ETW-003");
+        Assert.Contains("session count and kernel buffer pool", bothFinding.Title, StringComparison.Ordinal);
+        Assert.Contains("concurrent ETW sessions", bothFinding.Summary, StringComparison.Ordinal);
+        Assert.Contains("buffer allocations", bothFinding.Summary, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("783ACA0A-790E-4D7F-8451-AA850511C6B9", "Microsoft-Windows-D3D9")]
+    [InlineData("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9", "Microsoft-Windows-DXGI")]
+    [InlineData("EDD08927-9CC4-4E65-B970-C2560FB5C289", "Microsoft-Windows-Kernel-File")]
+    public void KnownCatalog_ResolvesWindowsProviderGuidsAccurately(string guidText, string expectedName)
+    {
+        Assert.Equal(expectedName, KnownCatalog.ResolveProviderName(Guid.Parse(guidText)));
     }
 
     private static AuditSnapshot CreateMicrowinIdleEtwSnapshot() => new()

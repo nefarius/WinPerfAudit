@@ -738,7 +738,7 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
-    public void ConsoleRenderer_ShowsLowCountAndTruncationIndicator()
+    public void ConsoleRenderer_ShowsLowAndInfoCountsAndTruncationIndicator()
     {
         var evaluated = RuleEngine.Evaluate(new AuditSnapshot
         {
@@ -770,13 +770,18 @@ public sealed class SnapshotDiffAndReportingTests
             KernelPool = new KernelPoolData
             {
                 TopNonPagedTags = [new PoolTagUsage("EtwB", 146.7, 0, 1, 0, null)]
+            },
+            CpuBoost = new CpuBoostAuditData
+            {
+                KernelProcessorPowerEvent37Count7Days = 30
             }
         });
 
         using var writer = new StringWriter();
         ConsoleRenderer.RenderAudit(evaluated, writer, useColor: false);
         string console = writer.ToString();
-        Assert.Contains("Low: 1", console, StringComparison.Ordinal);
+        Assert.Contains("Low: 1, Info: 1", console, StringComparison.Ordinal);
+        Assert.Contains("Findings (3):", console, StringComparison.Ordinal);
         Assert.Contains("... (+3 more in HTML/JSON)", console, StringComparison.Ordinal);
     }
 
