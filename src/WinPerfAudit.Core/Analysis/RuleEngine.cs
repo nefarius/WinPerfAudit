@@ -6,6 +6,15 @@ namespace WinPerfAudit.Core.Analysis;
 
 public static class RuleEngine
 {
+    /// <summary>
+    /// Registry paging configuration suggests no pagefile, but live commit/pagefile size could not be measured.
+    /// </summary>
+    public static bool IsMem001EvaluationIncomplete(MemoryData mem) =>
+        mem.PagingConfigurationAvailable
+        && !mem.SystemCommitAvailable
+        && !mem.AutomaticManagedPagefile
+        && mem.ConfiguredPagingFiles.Count == 0;
+
     public static AuditSnapshot Evaluate(AuditSnapshot snapshot)
     {
         var findings = new List<AuditFinding>();

@@ -252,20 +252,22 @@ public sealed class RuleEngineTests
     [Fact]
     public void EmptyPagingRegistry_WithoutLiveCommitMetrics_DoesNotReportMem001()
     {
+        var memory = new MemoryData
+        {
+            PagingConfigurationAvailable = true,
+            SystemCommitAvailable = false,
+            AutomaticManagedPagefile = false,
+            ConfiguredPagingFiles = [],
+            ActivePagefileSizeMiB = 0
+        };
         var evaluated = RuleEngine.Evaluate(new AuditSnapshot
         {
-            Memory = new MemoryData
-            {
-                PagingConfigurationAvailable = true,
-                SystemCommitAvailable = false,
-                AutomaticManagedPagefile = false,
-                ConfiguredPagingFiles = [],
-                ActivePagefileSizeMiB = 0
-            },
+            Memory = memory,
             Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
         });
 
         Assert.DoesNotContain(evaluated.Findings, f => f.Id == "MEM-001");
+        Assert.True(RuleEngine.IsMem001EvaluationIncomplete(memory));
     }
 
     private const ulong Win32kChannelKeyword = 0x0400000000000000UL;

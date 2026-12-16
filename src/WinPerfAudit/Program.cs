@@ -162,9 +162,18 @@ internal static class Program
             Console.WriteLine($"Saved HTML report   : {Path.GetFullPath(htmlPath)}");
         }
 
-        return evaluated.Findings.Any(f => f.Severity == Severity.Critical) ? 2
+        int exit = evaluated.Findings.Any(f => f.Severity == Severity.Critical) ? 2
             : evaluated.Findings.Any(f => f.Severity == Severity.High) ? 1
             : 0;
+
+        if (exit < 1 && RuleEngine.IsMem001EvaluationIncomplete(memInfo))
+        {
+            Console.Error.WriteLine(
+                "Pagefile state is inconclusive: registry shows no paging files but live commit metrics were unavailable; audit exit code elevated.");
+            return 1;
+        }
+
+        return exit;
     }
 
     private static int RunDiff(string[] args)
@@ -376,7 +385,7 @@ Audit Options:
 
 Exit Codes:
   0  Clean / Info / Medium only
-  1  High finding, High regression in diff, or incomplete ETW/paging comparison in diff
+  1  High finding, inconclusive pagefile in audit, High regression in diff, or incomplete ETW/paging comparison in diff
   2  At least one Critical severity finding
 """);
     }
