@@ -309,11 +309,17 @@ public static class RuleEngine
         bool heavyPool = etwPool is not null && etwPool.NonPagedMiB >= 140.0;
         if (manySessions || heavyPool)
         {
-            string title = (manySessions, heavyPool) switch
+            (string title, string summary) = (manySessions, heavyPool) switch
             {
-                (true, true) => $"Elevated ETW session count and kernel buffer pool ({s.Etw.TotalSessionCount} sessions, {etwPool!.NonPagedMiB:F1} MiB EtwB)",
-                (true, false) => $"Elevated active ETW session count ({s.Etw.TotalSessionCount} sessions)",
-                _ => $"Elevated ETW kernel buffer pool ({etwPool!.NonPagedMiB:F1} MiB EtwB)"
+                (true, true) => (
+                    $"Elevated ETW session count and kernel buffer pool ({s.Etw.TotalSessionCount} sessions, {etwPool!.NonPagedMiB:F1} MiB EtwB)",
+                    "A large number of concurrent ETW sessions and oversized session buffer allocations increase non-paged kernel memory (EtwB) usage and event dispatch overhead."),
+                (true, false) => (
+                    $"Elevated active ETW session count ({s.Etw.TotalSessionCount} sessions)",
+                    "A large number of concurrent ETW sessions increases kernel event dispatch overhead and non-paged buffer pool (EtwB) pressure."),
+                _ => (
+                    $"Elevated ETW kernel buffer pool ({etwPool!.NonPagedMiB:F1} MiB EtwB)",
+                    "Large ETW session buffer allocations are consuming elevated non-paged kernel memory (EtwB); inspect the top buffer allocations below.")
             };
 
             var evidence = new List<string>
@@ -334,7 +340,7 @@ public static class RuleEngine
                 Severity = Severity.Low,
                 Category = "ETW Tracing",
                 Title = title,
-                Summary = "A large number of concurrent ETW sessions increases non-paged kernel buffer memory (EtwB) and event dispatch overhead.",
+                Summary = summary,
                 Evidence = evidence,
                 RemediationCommands = ["logman query -ets"]
             });

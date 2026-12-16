@@ -392,8 +392,8 @@ Audit Options:
   --no-color             Disable ANSI color output
 
 Exit Codes:
-  0  Clean / Info / Medium only
-  1  High finding, inconclusive pagefile in audit, High regression in diff, or incomplete ETW/paging comparison in diff
+  0  Clean / Info / Low / Medium only
+  1  High finding, inconclusive pagefile in audit, High regression in diff, or incomplete ETW/paging/process-observer comparison in diff
   2  At least one Critical severity finding
 """);
     }
