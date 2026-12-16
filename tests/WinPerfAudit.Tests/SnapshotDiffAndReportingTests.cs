@@ -428,6 +428,88 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
+    public void SnapshotDiff_DoesNotIntroduceMem001_WhenBaselinePagingStateWasInconclusive()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        var diff = SnapshotDiffer.Compare(before, after, "inconclusive-before.json", "confirmed-after.json");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+    }
+
+    [Fact]
+    public void SnapshotDiff_ReportsMem001Resolved_WhenAfterRegistryRulesOutDisabledPagefile()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        var diff = SnapshotDiffer.Compare(before, after, "broken.json", "fixed-registry.json");
+        Assert.True(diff.PagingComparisonComplete);
+        Assert.Contains(diff.ResolvedFindings, f => f.Id == "MEM-001");
+        Assert.DoesNotContain(diff.IntroducedFindings, f => f.Id == "MEM-001");
+    }
+
+    [Fact]
     public void HtmlAndConsole_ShowUnconfirmedPagefile_WhenRegistryEmptyWithoutCommitMetrics()
     {
         var snap = RuleEngine.Evaluate(new AuditSnapshot

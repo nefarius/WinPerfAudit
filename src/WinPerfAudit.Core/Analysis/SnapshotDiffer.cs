@@ -13,7 +13,8 @@ public static class SnapshotDiffer
         static bool Mem001Comparable(MemoryData memory) =>
             memory.PagingConfigurationAvailable && memory.SystemCommitAvailable;
 
-        bool pagingComparable = Mem001Comparable(before.Memory) && Mem001Comparable(after.Memory);
+        bool pagingComparable = Mem001Comparable(before.Memory) && Mem001Comparable(after.Memory)
+            || Mem001Comparable(before.Memory) && RuleEngine.Mem001RuledOutByRegistry(after.Memory);
 
         var metrics = new List<MetricDelta>
         {
@@ -90,10 +91,15 @@ public static class SnapshotDiffer
             (etwComparable || !IsEtwFinding(f)) && (pagingComparable || !IsMem001(f));
 
         static bool IncludeMem001Resolved(AuditFinding f, MemoryData afterMemory) =>
-            !IsMem001(f) || Mem001Comparable(afterMemory);
+            !IsMem001(f)
+            || Mem001Comparable(afterMemory)
+            || RuleEngine.Mem001RuledOutByRegistry(afterMemory);
 
-        static bool IncludeMem001Introduced(AuditFinding f, MemoryData afterMemory) =>
-            !IsMem001(f) || Mem001Comparable(afterMemory);
+        static bool IncludeMem001Introduced(AuditFinding f, MemoryData beforeMemory, MemoryData afterMemory) =>
+            !IsMem001(f)
+            || (Mem001Comparable(afterMemory)
+                && beforeMemory.PagingConfigurationAvailable
+                && !RuleEngine.IsMem001EvaluationIncomplete(beforeMemory));
 
         bool IncludeNonMem001Finding(AuditFinding f) =>
             etwComparable || !IsEtwFinding(f);
@@ -107,7 +113,7 @@ public static class SnapshotDiffer
         var introduced = after.Findings
             .Where(f => !beforeById.ContainsKey(f.Id)
                 && (IsMem001(f)
-                    ? IncludeMem001Introduced(f, after.Memory)
+                    ? IncludeMem001Introduced(f, before.Memory, after.Memory)
                     : IncludeNonMem001Finding(f)))
             .ToList();
         var worsened = new List<AuditFinding>();

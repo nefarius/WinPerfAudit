@@ -15,6 +15,13 @@ public static class RuleEngine
         && !mem.AutomaticManagedPagefile
         && mem.ConfiguredPagingFiles.Count == 0;
 
+    /// <summary>
+    /// Observed paging registry configuration rules out a disabled pagefile (MEM-001), even without live commit metrics.
+    /// </summary>
+    public static bool Mem001RuledOutByRegistry(MemoryData mem) =>
+        mem.PagingConfigurationAvailable
+        && (mem.AutomaticManagedPagefile || mem.ConfiguredPagingFiles.Count > 0);
+
     public static AuditSnapshot Evaluate(AuditSnapshot snapshot)
     {
         var findings = new List<AuditFinding>();
@@ -340,10 +347,13 @@ public static class RuleEngine
             return false;
 
         const ulong channelMask = 0xFFFF_0000_0000_0000UL;
-        ulong effective = GetEffectiveKeywordMask(p);
+        ulong effective = GetEffectiveKeywordMask(p, out bool unrestrictedWildcard);
 
-        if (effective == 0 || effective == ulong.MaxValue)
+        if (unrestrictedWildcard)
             return true;
+
+        if (effective == 0)
+            return false;
 
         ulong lower48 = effective & ~channelMask;
         if (lower48 == 0)
@@ -352,13 +362,22 @@ public static class RuleEngine
         return p.Level >= 5 && BitOperations.PopCount(lower48) >= 8;
     }
 
-    private static ulong GetEffectiveKeywordMask(EtwProviderSubscription p)
+    private static ulong GetEffectiveKeywordMask(EtwProviderSubscription p, out bool unrestrictedWildcard)
     {
-        ulong matchAny = p.MatchAnyKeyword == 0 ? ulong.MaxValue : p.MatchAnyKeyword;
+        unrestrictedWildcard = false;
 
         if (p.MatchAllKeyword == 0)
-            return matchAny;
+        {
+            if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
+            {
+                unrestrictedWildcard = true;
+                return p.MatchAnyKeyword;
+            }
 
+            return p.MatchAnyKeyword;
+        }
+
+        ulong matchAny = p.MatchAnyKeyword == 0 ? ulong.MaxValue : p.MatchAnyKeyword;
         if (matchAny == ulong.MaxValue)
             return p.MatchAllKeyword;
 
