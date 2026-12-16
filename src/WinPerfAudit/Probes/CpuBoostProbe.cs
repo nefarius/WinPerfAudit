@@ -211,6 +211,7 @@ internal static class CpuBoostProbe
 
             int pinState = 0; // 0 = pending, 1 = placed, -1 = failed
             int pinErrorCode = 0;
+            int pinFailureReason = 0; // 1 = throttling opt-out, 2 = affinity, 3 = placement timeout
             using var cts = new CancellationTokenSource();
             var spinner = new Thread(() =>
             {
@@ -224,11 +225,17 @@ internal static class CpuBoostProbe
                     ControlMask = Kernel32.THREAD_POWER_THROTTLING_EXECUTION_SPEED,
                     StateMask = 0
                 };
-                Kernel32.SetThreadInformation(
-                    threadHandle,
-                    Kernel32.ThreadPowerThrottling,
-                    in throttling,
-                    (uint)sizeof(Kernel32.THREAD_POWER_THROTTLING_STATE));
+                if (!Kernel32.SetThreadInformation(
+                        threadHandle,
+                        Kernel32.ThreadPowerThrottling,
+                        in throttling,
+                        (uint)sizeof(Kernel32.THREAD_POWER_THROTTLING_STATE)))
+                {
+                    Volatile.Write(ref pinFailureReason, 1);
+                    Volatile.Write(ref pinErrorCode, Marshal.GetLastWin32Error());
+                    Volatile.Write(ref pinState, -1);
+                    return;
+                }
 
                 // Use hard per-group affinity instead of soft CPU Sets so Windows unparks
                 // idle E-cores / LP E-cores instead of keeping the spinner on an unparked P-core.
@@ -239,6 +246,7 @@ internal static class CpuBoostProbe
                 };
                 if (!Kernel32.SetThreadGroupAffinity(threadHandle, in targetAffinity, out var previousAffinity))
                 {
+                    Volatile.Write(ref pinFailureReason, 2);
                     Volatile.Write(ref pinErrorCode, Marshal.GetLastWin32Error());
                     Volatile.Write(ref pinState, -1);
                     return;
@@ -261,6 +269,7 @@ internal static class CpuBoostProbe
 
                     if (Volatile.Read(ref pinState) != 1)
                     {
+                        Volatile.Write(ref pinFailureReason, 3);
                         Volatile.Write(ref pinState, -1);
                         return;
                     }
@@ -292,9 +301,17 @@ internal static class CpuBoostProbe
                 if (Volatile.Read(ref pinState) != 1)
                 {
                     int err = Volatile.Read(ref pinErrorCode);
-                    string reason = err != 0
-                        ? $"SetThreadGroupAffinity failed for group {group} LP {lpIndex} (Win32 error {err})"
-                        : $"Could not pin worker to group {group} LP {lpIndex}";
+                    string reason = Volatile.Read(ref pinFailureReason) switch
+                    {
+                        1 => err != 0
+                            ? $"SetThreadInformation(ThreadPowerThrottling) failed for group {group} LP {lpIndex} (Win32 error {err})"
+                            : $"SetThreadInformation(ThreadPowerThrottling) failed for group {group} LP {lpIndex}",
+                        2 => err != 0
+                            ? $"SetThreadGroupAffinity failed for group {group} LP {lpIndex} (Win32 error {err})"
+                            : $"SetThreadGroupAffinity failed for group {group} LP {lpIndex}",
+                        3 => $"Could not pin worker to group {group} LP {lpIndex}",
+                        _ => $"Could not pin worker to group {group} LP {lpIndex}"
+                    };
                     return new PinMeasureResult(false, 0, 0, reason);
                 }
 

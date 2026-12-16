@@ -5,7 +5,7 @@ namespace WinPerfAudit.Native;
 internal static partial class Kernel32
 {
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    public const int ThreadPowerThrottling = 4;
+    public const int ThreadPowerThrottling = 3;
     public const uint THREAD_POWER_THROTTLING_CURRENT_VERSION = 1;
     public const uint THREAD_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
 
