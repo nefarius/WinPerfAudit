@@ -384,6 +384,79 @@ public sealed class SnapshotDiffAndReportingTests
     }
 
     [Fact]
+    public void SnapshotDiff_ReportsMem001Introduced_WhenAfterSnapshotConfirmsDisabledPagefile()
+    {
+        var before = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = true,
+                ConfiguredPagingFiles = [@"?:\pagefile.sys"],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+        var after = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 8192,
+                CommitLimitMiB = 8192,
+                SystemCommitAvailable = true,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        Assert.DoesNotContain(before.Findings, f => f.Id == "MEM-001");
+        Assert.Contains(after.Findings, f => f.Id == "MEM-001");
+
+        var diff = SnapshotDiffer.Compare(before, after, "before.json", "after.json");
+        Assert.False(diff.PagingComparisonComplete);
+        Assert.Contains(diff.IntroducedFindings, f => f.Id == "MEM-001");
+    }
+
+    [Fact]
+    public void HtmlAndConsole_ShowUnconfirmedPagefile_WhenRegistryEmptyWithoutCommitMetrics()
+    {
+        var snap = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                TotalPhysicalMiB = 16384,
+                AvailablePhysicalMiB = 8192,
+                CommitUsedMiB = 0,
+                CommitLimitMiB = 0,
+                SystemCommitAvailable = false,
+                PagingConfigurationAvailable = true,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            }
+        });
+
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+        Assert.Contains("Unconfirmed (registry empty; commit unmeasured)", html);
+        Assert.DoesNotContain("Pagefile Disabled", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        Assert.Contains("Unconfirmed (registry empty; commit unmeasured)", writer.ToString());
+        Assert.DoesNotContain("Pagefile: Disabled", writer.ToString());
+    }
+
+    [Fact]
     public void SnapshotDiff_DuplicateCaseInsensitiveSessionNames_KeepTheFirstAndDoNotThrow()
     {
         static AuditSnapshot Snap() => RuleEngine.Evaluate(new AuditSnapshot

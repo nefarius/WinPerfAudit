@@ -340,29 +340,32 @@ public static class RuleEngine
             return false;
 
         const ulong channelMask = 0xFFFF_0000_0000_0000UL;
+        ulong effective = GetEffectiveKeywordMask(p);
 
-        if (p.MatchAllKeyword != 0)
-        {
-            if (p.MatchAnyKeyword != 0 && (p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
-                return false;
-
-            if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
-            {
-                ulong lower48All = p.MatchAllKeyword & ~channelMask;
-                if (lower48All == 0)
-                    return false;
-                return p.Level >= 5 && BitOperations.PopCount(lower48All) >= 8;
-            }
-        }
-
-        if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
+        if (effective == 0 || effective == ulong.MaxValue)
             return true;
 
-        ulong lower48 = p.MatchAnyKeyword & ~channelMask;
+        ulong lower48 = effective & ~channelMask;
         if (lower48 == 0)
             return false;
 
         return p.Level >= 5 && BitOperations.PopCount(lower48) >= 8;
+    }
+
+    private static ulong GetEffectiveKeywordMask(EtwProviderSubscription p)
+    {
+        ulong matchAny = p.MatchAnyKeyword == 0 ? ulong.MaxValue : p.MatchAnyKeyword;
+
+        if (p.MatchAllKeyword == 0)
+            return matchAny;
+
+        if (matchAny == ulong.MaxValue)
+            return p.MatchAllKeyword;
+
+        if ((p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
+            return p.MatchAnyKeyword;
+
+        return p.MatchAllKeyword & p.MatchAnyKeyword;
     }
 
     private static void EvaluateCpuAndInterrupts(AuditSnapshot s, List<AuditFinding> findings)

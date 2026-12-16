@@ -89,11 +89,26 @@ public static class SnapshotDiffer
         bool IncludeFinding(AuditFinding f) =>
             (etwComparable || !IsEtwFinding(f)) && (pagingComparable || !IsMem001(f));
 
+        static bool IncludeMem001Resolved(AuditFinding f, MemoryData afterMemory) =>
+            !IsMem001(f) || Mem001Comparable(afterMemory);
+
+        static bool IncludeMem001Introduced(AuditFinding f, MemoryData afterMemory) =>
+            !IsMem001(f) || Mem001Comparable(afterMemory);
+
+        bool IncludeNonMem001Finding(AuditFinding f) =>
+            etwComparable || !IsEtwFinding(f);
+
         var resolved = before.Findings
-            .Where(f => !afterById.ContainsKey(f.Id) && IncludeFinding(f))
+            .Where(f => !afterById.ContainsKey(f.Id)
+                && (IsMem001(f)
+                    ? IncludeMem001Resolved(f, after.Memory)
+                    : IncludeNonMem001Finding(f)))
             .ToList();
         var introduced = after.Findings
-            .Where(f => !beforeById.ContainsKey(f.Id) && IncludeFinding(f))
+            .Where(f => !beforeById.ContainsKey(f.Id)
+                && (IsMem001(f)
+                    ? IncludeMem001Introduced(f, after.Memory)
+                    : IncludeNonMem001Finding(f)))
             .ToList();
         var worsened = new List<AuditFinding>();
         var persisting = new List<AuditFinding>();

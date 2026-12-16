@@ -353,6 +353,46 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
+    public void Win32kLevel5_MatchAllAndSpecificAny_TreatEquivalentAnyMasksTheSame()
+    {
+        static bool HasSessionFinding(AuditSnapshot snap) =>
+            snap.Findings.Any(f => f.Id.StartsWith("ETW-SES-", StringComparison.Ordinal));
+
+        AuditSnapshot Snapshot(ulong matchAny) => new()
+        {
+            Etw = new EtwAuditData
+            {
+                TotalSessionCount = 1,
+                EnumerationSucceeded = true,
+                Sessions =
+                [
+                    new EtwSessionInfo
+                    {
+                        Name = $"Win32kExact-{matchAny:X}",
+                        BufferSizeKB = 64,
+                        LiveRateKBPerSec = 10,
+                        LogFileMode = 0x100,
+                        Providers =
+                        [
+                            new EtwProviderSubscription
+                            {
+                                ProviderId = KnownCatalog.Win32kProvider,
+                                ProviderName = "Microsoft-Windows-Win32k",
+                                Level = 5,
+                                MatchAnyKeyword = matchAny,
+                                MatchAllKeyword = 0xFF
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        Assert.Equal(HasSessionFinding(RuleEngine.Evaluate(Snapshot(0xFF))),
+            HasSessionFinding(RuleEngine.Evaluate(Snapshot(ulong.MaxValue))));
+    }
+
+    [Fact]
     public void SessionNamed003_UsesDisjointIdFromAggregateEtw003()
     {
         var evaluated = RuleEngine.Evaluate(new AuditSnapshot
