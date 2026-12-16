@@ -105,6 +105,7 @@ public static class RuleEngine
         var mem = s.Memory;
 
         if (mem.PagingConfigurationAvailable
+            && mem.SystemCommitAvailable
             && !mem.AutomaticManagedPagefile
             && mem.ConfiguredPagingFiles.Count == 0
             && mem.ActivePagefileSizeMiB < 1.0)
@@ -329,15 +330,27 @@ public static class RuleEngine
         if (!KnownCatalog.IsHighVolumeProvider(p.ProviderId, p.ProviderName))
             return false;
 
+        const ulong channelMask = 0xFFFF_0000_0000_0000UL;
+
+        if (p.MatchAllKeyword != 0)
+        {
+            if ((p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
+                return false;
+
+            if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
+            {
+                ulong lower48All = p.MatchAllKeyword & ~channelMask;
+                if (lower48All == 0)
+                    return false;
+                return p.Level >= 5 && BitOperations.PopCount(lower48All) >= 8;
+            }
+        }
+
         if (p.MatchAnyKeyword == 0 || p.MatchAnyKeyword == ulong.MaxValue)
             return true;
 
-        const ulong channelMask = 0xFFFF_0000_0000_0000UL;
         ulong lower48 = p.MatchAnyKeyword & ~channelMask;
         if (lower48 == 0)
-            return false;
-
-        if (p.MatchAllKeyword != 0 && (p.MatchAllKeyword & p.MatchAnyKeyword) == p.MatchAnyKeyword)
             return false;
 
         return p.Level >= 5 && BitOperations.PopCount(lower48) >= 8;

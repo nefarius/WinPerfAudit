@@ -250,6 +250,66 @@ public sealed class RuleEngineTests
     }
 
     [Fact]
+    public void EmptyPagingRegistry_WithoutLiveCommitMetrics_DoesNotReportMem001()
+    {
+        var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+        {
+            Memory = new MemoryData
+            {
+                PagingConfigurationAvailable = true,
+                SystemCommitAvailable = false,
+                AutomaticManagedPagefile = false,
+                ConfiguredPagingFiles = [],
+                ActivePagefileSizeMiB = 0
+            },
+            Etw = new EtwAuditData { EnumerationSucceeded = true, Sessions = [] }
+        });
+
+        Assert.DoesNotContain(evaluated.Findings, f => f.Id == "MEM-001");
+    }
+
+    private const ulong Win32kChannelKeyword = 0x0400000000000000UL;
+
+    [Fact]
+    public void Win32kLevel5_MatchAllRestrictedFilters_ClassifyEquivalently()
+    {
+        foreach (ulong matchAny in new ulong[] { Win32kChannelKeyword, ulong.MaxValue })
+        {
+            var evaluated = RuleEngine.Evaluate(new AuditSnapshot
+            {
+                Etw = new EtwAuditData
+                {
+                    TotalSessionCount = 1,
+                    EnumerationSucceeded = true,
+                    Sessions =
+                    [
+                        new EtwSessionInfo
+                        {
+                            Name = $"Win32kRestricted-{matchAny:X}",
+                            BufferSizeKB = 64,
+                            LiveRateKBPerSec = 10,
+                            LogFileMode = 0x100,
+                            Providers =
+                            [
+                                new EtwProviderSubscription
+                                {
+                                    ProviderId = KnownCatalog.Win32kProvider,
+                                    ProviderName = "Microsoft-Windows-Win32k",
+                                    Level = 5,
+                                    MatchAnyKeyword = matchAny,
+                                    MatchAllKeyword = Win32kChannelKeyword
+                                }
+                            ]
+                        }
+                    ]
+                }
+            });
+
+            Assert.DoesNotContain(evaluated.Findings, f => f.Id.StartsWith("ETW-SUB-", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void PlaycastQaSnapshot_DetectsWin32kEtwStormAndBusyIdleService()
     {
         var evaluated = RuleEngine.Evaluate(CreatePlaycastQaSnapshot());

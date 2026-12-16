@@ -139,7 +139,7 @@ internal static class Program
         var evaluated = RuleEngine.Evaluate(rawSnapshot);
         ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: !noColor);
 
-        string stamp = $"{SanitizeFileToken(sysInfo.MachineName)}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
+        string stamp = $"{LimitDefaultFilenameHostToken(SanitizeFileToken(sysInfo.MachineName))}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
         jsonPath ??= $"winperf-audit_{stamp}.json";
         if (!skipHtml && htmlPath is null)
             htmlPath = $"winperf-audit_{stamp}.html";
@@ -288,6 +288,26 @@ internal static class Program
         var chars = value.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
         string sanitized = new string(chars).Trim().TrimEnd('.');
         return string.IsNullOrWhiteSpace(sanitized) ? "host" : sanitized;
+    }
+
+    /// <summary>
+    /// Caps the hostname fragment in default output names so atomic write temp paths stay within the 255-character limit.
+    /// </summary>
+    internal static string LimitDefaultFilenameHostToken(string sanitizedHostToken)
+    {
+        const int maxComponent = 255;
+        const int guidSuffixLen = 1 + 32 + 4; // .{N}.tmp
+        const string prefix = "winperf-audit_";
+        const int timestampLen = 18; // yyyyMMdd_HHmmssfff
+        const int jsonSuffixLen = 5; // .json
+        int pidLen = Environment.ProcessId.ToString().Length;
+        int fixedLen = prefix.Length + 1 + timestampLen + 1 + pidLen + jsonSuffixLen + guidSuffixLen;
+        int maxToken = maxComponent - fixedLen;
+        if (maxToken < 1)
+            maxToken = 1;
+        if (sanitizedHostToken.Length <= maxToken)
+            return sanitizedHostToken;
+        return sanitizedHostToken[..maxToken].TrimEnd('.');
     }
 
     private static bool SamePath(string left, string right)
