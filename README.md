@@ -63,8 +63,13 @@ Download `winperf-audit-win-x64.exe` or `winperf-audit-win-arm64.exe` from [GitH
 ```powershell
 dotnet tool install --global Nefarius.Utilities.WinPerfAudit
 dotnet tool update --global Nefarius.Utilities.WinPerfAudit
-dotnet tool uninstall --global Nefarius.Utilities.WinPerfAudit
 winperf-audit --help
+```
+
+To remove the global tool:
+
+```powershell
+dotnet tool uninstall --global Nefarius.Utilities.WinPerfAudit
 ```
 
 One-shot, without a global install, on the .NET 10 SDK or later:
@@ -112,6 +117,8 @@ Audit options:
 
 `diff` accepts `--html` / `-o`, `--json` / `-j`, and `--no-color`. `render` accepts `--html` / `-o`. JSON and HTML output paths must be distinct, and `diff` / `render` refuse to overwrite an input snapshot.
 
+The parser ignores an unrecognized option and an option that has no value, then continues. `audit --duration` therefore keeps the default of 5 seconds. `diff` still treats every argument that does not start with `-` as a snapshot path, so `diff before.json --jsoon old.json after.json` compares `before.json` with `old.json` when that file exists.
+
 After upgrading the tool, **re-capture a baseline** if you rely on `diff` for per-process (`PROC-*`) findings. Older JSON snapshots lack `observerExclusionPolicy`. Pairing them with a current capture makes process comparison incomplete (warned in the output, exit code `1`) so a launcher-exclusion change is not mistaken for remediation. ETW, memory, and idle CPU metrics still diff.
 
 ### Exit codes
@@ -121,7 +128,7 @@ After upgrading the tool, **re-capture a baseline** if you rely on `diff` for pe
 | `0` | Clean, Info, Low, or Medium findings only |
 | `1` | `audit`: at least one High severity finding, or an inconclusive pagefile state (empty paging config without live commit metrics). `diff`: a High or Critical regression, or an incomplete ETW, paging, or process-observer (`PROC-*`) comparison |
 | `2` | `audit` only: at least one Critical severity finding. `diff` reports a Critical regression as exit code `1` |
-| `64` | The command was rejected: an unknown command, missing required arguments, output paths that collide, or `audit` on a non-Windows OS. An unrecognized option name is ignored and the command still runs |
+| `64` | The command was rejected: an unknown command, a missing `diff` or `render` snapshot path, output paths that collide, or `audit` on a non-Windows OS. A missing option value is not rejected |
 
 ## Building from source
 
