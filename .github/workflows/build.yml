@@ -5,25 +5,94 @@ on:
     branches: [ main, master ]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-pack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
+
       - name: Run unit tests
-        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
+        run: >
+          dotnet test WinPerfAudit.slnx -c Release
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: TestResults/**/*.trx
+
+      - name: Vulnerability scan
+        run: |
+          set -euo pipefail
+          dotnet list WinPerfAudit.slnx package --vulnerable --include-transitive 2>&1 | tee vuln.txt
+          if grep -q "has the following vulnerable packages" vuln.txt; then
+            exit 1
+          fi
+
+      - name: Modify README.md for NuGet
+        run: |
+          sed -i 's/# <img[^>]*>/# /' README.md
+
       - name: Pack .NET Tool (.nupkg)
         run: dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -o artifacts/nupkg
-      - uses: actions/upload-artifact@v4
+
+      - name: Verify package contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          nupkgs=()
+          for package in artifacts/nupkg/*.nupkg; do
+            [[ "$package" == *.snupkg ]] && continue
+            nupkgs+=("$package")
+          done
+          snupkgs=(artifacts/nupkg/*.snupkg)
+          if (( ${#nupkgs[@]} != 1 )); then
+            echo "Expected exactly one nupkg, found ${#nupkgs[@]}"
+            printf '%s\n' "${nupkgs[@]}"
+            exit 1
+          fi
+          if (( ${#snupkgs[@]} != 1 )); then
+            echo "Expected exactly one snupkg, found ${#snupkgs[@]}"
+            printf '%s\n' "${snupkgs[@]}"
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          unzip -q "${nupkgs[0]}" -d "$tmp"
+          test -f "$tmp/README.md" || { echo "README.md missing from nupkg"; exit 1; }
+          test -f "$tmp/LICENSE" || { echo "LICENSE missing from nupkg"; exit 1; }
+          test -f "$tmp/NSS-128x128.png" || { echo "NSS-128x128.png missing from nupkg"; exit 1; }
+          grep -q '<readme>README.md</readme>' "$tmp"/*.nuspec || { echo "nuspec missing readme"; exit 1; }
+          grep -q '<icon>NSS-128x128.png</icon>' "$tmp"/*.nuspec || { echo "nuspec missing icon"; exit 1; }
+          if grep -q '<img' "$tmp/README.md"; then
+            echo "Packed README still contains an img tag"
+            exit 1
+          fi
+          rm -rf "$tmp"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: winperf-audit-nupkg
-          path: artifacts/nupkg/*.nupkg
+          path: |
+            artifacts/nupkg/*.nupkg
+            artifacts/nupkg/*.snupkg
 
   publish-windows:
     runs-on: windows-latest
@@ -31,19 +100,22 @@ jobs:
       matrix:
         rid: [ win-x64, win-arm64 ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
+
       - name: Publish NativeAOT (${{ matrix.rid }})
         shell: pwsh
         run: |
           dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o artifacts/${{ matrix.rid }}
           Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
-      - uses: actions/upload-artifact@v4
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: winperf-audit-${{ matrix.rid }}
           path: artifacts/winperf-audit-${{ matrix.rid }}.exe
