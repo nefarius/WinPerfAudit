@@ -117,7 +117,11 @@ Audit options:
 
 `diff` accepts `--html` / `-o`, `--json` / `-j`, and `--no-color`. `render` accepts `--html` / `-o`. JSON and HTML output paths must be distinct, and `diff` / `render` refuse to overwrite an input snapshot.
 
-The parser ignores an unrecognized option and an option that has no value, then continues. `audit --duration` therefore keeps the default of 5 seconds. `diff` still treats every argument that does not start with `-` as a snapshot path, so `diff before.json --jsoon old.json after.json` compares `before.json` with `old.json` when that file exists.
+The parser does not reject unknown flags.
+
+- `render` uses its first argument as the snapshot path, even when that argument starts with `-`. `render --bad snapshot.json` tries to open a file named `--bad`. `render` returns `64` only when it has no arguments, so `render --html` tries to read a file named `--html`.
+- `audit` and `diff` ignore an option name they do not recognize. `diff` still takes every argument that does not start with `-` as a snapshot path, so `diff before.json --jsoon old.json after.json` compares `before.json` with `old.json` when that file exists.
+- `--duration` / `-d`, `--json` / `-j`, and `--html` / `-o` consume the next argument when one is present, including another option. `audit --json --no-html` writes the snapshot to a file named `--no-html`. If `--duration` is last, or the next argument is not an integer, the window stays 5 seconds and that next argument is not parsed again, so `audit --duration --no-html` still writes HTML.
 
 After upgrading the tool, **re-capture a baseline** if you rely on `diff` for per-process (`PROC-*`) findings. Older JSON snapshots lack `observerExclusionPolicy`. Pairing them with a current capture makes process comparison incomplete (warned in the output, exit code `1`) so a launcher-exclusion change is not mistaken for remediation. ETW, memory, and idle CPU metrics still diff.
 
@@ -128,7 +132,7 @@ After upgrading the tool, **re-capture a baseline** if you rely on `diff` for pe
 | `0` | Clean, Info, Low, or Medium findings only |
 | `1` | `audit`: at least one High severity finding, or an inconclusive pagefile state (empty paging config without live commit metrics). `diff`: a High or Critical regression, or an incomplete ETW, paging, or process-observer (`PROC-*`) comparison |
 | `2` | `audit` only: at least one Critical severity finding. `diff` reports a Critical regression as exit code `1` |
-| `64` | The command was rejected: an unknown command, a missing `diff` or `render` snapshot path, output paths that collide, or `audit` on a non-Windows OS. A missing option value is not rejected |
+| `64` | Unknown command, `diff` with fewer than two snapshot paths, `render` with no arguments, colliding output paths, or `audit` on a non-Windows OS |
 
 ## Building from source
 
