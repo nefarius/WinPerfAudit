@@ -20,6 +20,9 @@
     <RepositoryUrl>https://github.com/nefarius/WinPerfAudit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>NSS-128x128.png</PackageIcon>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
 
     <!-- AOT readiness enforced on every build; enable NativeAOT via -p:PublishAot=true for standalone .exe releases -->
     <PublishAot Condition="'$(PublishAot)' == ''">false</PublishAot>
@@ -35,6 +38,8 @@
 
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="..\..\assets\NSS-128x128.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
