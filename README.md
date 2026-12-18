@@ -105,7 +105,7 @@ Audit options:
 | `-d`, `--duration <sec>` | Sampling window in seconds (2..60, default 5) |
 | `--verify-boost` | 2-second pinned load test per CPU efficiency class |
 | `-j`, `--json <path>` | JSON snapshot path (default `winperf-audit_<host>_<timestamp>_<pid>.json`) |
-| `-o`, `--html <path>` | HTML report path (default sits beside the JSON name) |
+| `-o`, `--html <path>` | HTML report path. When omitted, `audit` writes `winperf-audit_<host>_<timestamp>_<pid>.html` in the working directory. A custom `--json` path does not change that location |
 | `--no-html` | Skip the HTML report |
 | `--no-color` | Disable ANSI color on the console summary |
 | `-h`, `--help` | Print usage |
@@ -119,9 +119,9 @@ After upgrading the tool, **re-capture a baseline** if you rely on `diff` for pe
 | Code | Meaning |
 | ---: | --- |
 | `0` | Clean, Info, Low, or Medium findings only |
-| `1` | At least one High severity finding; inconclusive pagefile state in `audit` (empty paging config without live commit metrics); a High regression in `diff`; or an incomplete ETW, paging, or process-observer (`PROC-*`) comparison in `diff` |
-| `2` | At least one Critical severity finding |
-| `64` | Invalid arguments, output paths that collide, or `audit` invoked on a non-Windows OS |
+| `1` | `audit`: at least one High severity finding, or an inconclusive pagefile state (empty paging config without live commit metrics). `diff`: a High or Critical regression, or an incomplete ETW, paging, or process-observer (`PROC-*`) comparison |
+| `2` | `audit` only: at least one Critical severity finding. `diff` reports a Critical regression as exit code `1` |
+| `64` | The command was rejected: an unknown command, missing required arguments, output paths that collide, or `audit` on a non-Windows OS. An unrecognized option name is ignored and the command still runs |
 
 ## Building from source
 
