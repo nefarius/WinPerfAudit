@@ -12,6 +12,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <RollForward>Major</RollForward>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Title>WinPerfAudit</Title>
     <Product>WinPerfAudit</Product>
     <Description>Click-and-run Windows performance and idle-overhead audit GUI.</Description>

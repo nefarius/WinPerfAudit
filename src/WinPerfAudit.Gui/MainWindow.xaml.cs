@@ -47,6 +47,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        WindowTitleBarTheme.Attach(this);
         VersionLabel.Text = $"WinPerfAudit {_toolVersion}";
         KpiList.ItemsSource = _kpis;
         NeedsAttentionList.ItemsSource = _needsAttention;
