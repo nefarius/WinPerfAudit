@@ -4,17 +4,21 @@ using System.Runtime.Versioning;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
-using WinPerfAudit.Native;
+using WinPerfAudit.Windows.Native;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 [SupportedOSPlatform("windows")]
 internal static class CpuBoostProbe
 {
     private readonly record struct PinMeasureResult(bool Available, double IdleLimitPct, double LoadedPerfPct, string? Error);
 
-    public static unsafe CpuBoostAuditData Collect(bool runActiveBoostTest, List<string> warnings)
+    public static unsafe CpuBoostAuditData Collect(
+        bool runActiveBoostTest,
+        List<string> warnings,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         int event37Count = 0;
         try
         {
@@ -66,6 +70,7 @@ internal static class CpuBoostProbe
 
         for (int idx = 0; idx < classes.Count; idx++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var grp = classes[idx];
             var orderedCandidates = CpuBoostPolicy.OrderCandidatesForBoostProbe(grp);
             string label = classes.Count == 1
@@ -81,13 +86,14 @@ internal static class CpuBoostProbe
             int attempts = 0;
             foreach (var candidate in orderedCandidates)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!IsInsideProcessAffinity(candidate))
                     continue;
                 if (attempts >= maxAttemptsPerClass)
                     break;
 
                 attempts++;
-                var attempt = MeasurePinnedCore(candidate.Group, candidate.LogicalProcessorIndex);
+                var attempt = MeasurePinnedCore(candidate.Group, candidate.LogicalProcessorIndex, cancellationToken);
                 if (attempt.Available)
                 {
                     measured = attempt;
@@ -181,8 +187,9 @@ internal static class CpuBoostProbe
         return list;
     }
 
-    private static unsafe PinMeasureResult MeasurePinnedCore(ushort group, byte lpIndex)
+    private static unsafe PinMeasureResult MeasurePinnedCore(ushort group, byte lpIndex, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (lpIndex >= (byte)(nuint.Size * 8))
             return new PinMeasureResult(false, 0, 0, $"Logical processor index {lpIndex} exceeds native affinity mask width ({nuint.Size * 8} bits)");
 
@@ -199,7 +206,7 @@ internal static class CpuBoostProbe
                 return new PinMeasureResult(false, 0, 0, $"% Processor Performance counter unavailable for {instance}");
 
             Pdh.PdhCollectQueryData(hQuery);
-            Thread.Sleep(250);
+            WaitOrCancel(cancellationToken, 250);
             Pdh.PdhCollectQueryData(hQuery);
 
             double idleLimit = 0;
@@ -296,7 +303,10 @@ internal static class CpuBoostProbe
             {
                 var wait = Stopwatch.StartNew();
                 while (Volatile.Read(ref pinState) == 0 && wait.ElapsedMilliseconds < 750)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     Thread.Sleep(10);
+                }
 
                 if (Volatile.Read(ref pinState) != 1)
                 {
@@ -323,7 +333,7 @@ internal static class CpuBoostProbe
                 bool sawSample = false;
                 for (int i = 0; i < 6; i++)
                 {
-                    Thread.Sleep(350);
+                    WaitOrCancel(cancellationToken, 350);
                     if (Pdh.PdhCollectQueryData(hQuery) != Pdh.ERROR_SUCCESS)
                         continue;
                     if (Pdh.PdhGetFormattedCounterValue(hPerf, Pdh.PDH_FMT_DOUBLE | Pdh.PDH_FMT_NOCAP100, out _, out var val) == Pdh.ERROR_SUCCESS
@@ -350,6 +360,12 @@ internal static class CpuBoostProbe
         {
             Pdh.PdhCloseQuery(hQuery);
         }
+    }
+
+    private static void WaitOrCancel(CancellationToken cancellationToken, int milliseconds)
+    {
+        if (cancellationToken.WaitHandle.WaitOne(milliseconds))
+            cancellationToken.ThrowIfCancellationRequested();
     }
 
     private static bool IsInsideProcessAffinity(in CpuBoostCandidate cpuSet)

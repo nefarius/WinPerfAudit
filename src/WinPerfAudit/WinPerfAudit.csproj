@@ -44,5 +44,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WinPerfAudit.Core\WinPerfAudit.Core.csproj" />
+    <ProjectReference Include="..\WinPerfAudit.Windows\WinPerfAudit.Windows.csproj" />
   </ItemGroup>
 </Project>

@@ -5,9 +5,9 @@ using System.Xml.Linq;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
-using WinPerfAudit.Native;
+using WinPerfAudit.Windows.Native;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 [SupportedOSPlatform("windows")]
 internal static class MemoryProbe

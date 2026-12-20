@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WinPerfAudit.Native;
+namespace WinPerfAudit.Windows.Native;
 
 internal static partial class PowrProf
 {

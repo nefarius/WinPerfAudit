@@ -27,7 +27,7 @@ jobs:
 
       - name: Run unit tests
         run: >
-          dotnet test WinPerfAudit.slnx -c Release
+          dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release
           --logger "trx;LogFileName=test-results.trx"
           --results-directory TestResults
 
@@ -41,7 +41,7 @@ jobs:
       - name: Vulnerability scan
         run: |
           set -euo pipefail
-          dotnet list WinPerfAudit.slnx package --vulnerable --include-transitive 2>&1 | tee vuln.txt
+          dotnet list src/WinPerfAudit/WinPerfAudit.csproj package --vulnerable --include-transitive 2>&1 | tee vuln.txt
           if grep -q "has the following vulnerable packages" vuln.txt; then
             exit 1
           fi
@@ -71,7 +71,6 @@ jobs:
           fi
           if (( ${#snupkgs[@]} != 1 )); then
             echo "Expected exactly one snupkg, found ${#snupkgs[@]}"
-            printf '%s\n' "${snupkgs[@]}"
             exit 1
           fi
           tmp=$(mktemp -d)
@@ -109,13 +108,36 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish NativeAOT (${{ matrix.rid }})
+      - name: Build solution
+        run: dotnet build WinPerfAudit.slnx -c Release
+
+      - name: Run unit tests
+        run: dotnet test tests/WinPerfAudit.Tests/WinPerfAudit.Tests.csproj -c Release --no-build
+
+      - name: Vulnerability scan
+        shell: pwsh
+        run: |
+          $output = dotnet list WinPerfAudit.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Host $output
+          if ($output -match "has the following vulnerable packages") {
+            exit 1
+          }
+
+      - name: Publish NativeAOT CLI (${{ matrix.rid }})
         shell: pwsh
         run: |
           dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true -o artifacts/${{ matrix.rid }}
           Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
 
+      - name: Publish self-contained GUI (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/gui-${{ matrix.rid }}
+          Copy-Item "artifacts/gui-${{ matrix.rid }}/WinPerfAudit-GUI.exe" "artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: winperf-audit-${{ matrix.rid }}
-          path: artifacts/winperf-audit-${{ matrix.rid }}.exe
+          path: |
+            artifacts/winperf-audit-${{ matrix.rid }}.exe
+            artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe
