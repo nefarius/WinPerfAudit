@@ -174,7 +174,7 @@ dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r win-ar
 
 Unit tests cover the rule engine, snapshot diff, presentation helpers, and HTML rendering in `WinPerfAudit.Core`. They run on Linux, macOS, and Windows. Live probes stay in `WinPerfAudit.Windows` and run on Windows only. The WPF GUI builds on Windows.
 
-A `v*` tag runs [`.github/workflows/publish-to-nuget.yml`](.github/workflows/publish-to-nuget.yml): tests, NuGet push of the tool package and symbol package, NativeAOT CLI executables, self-contained GUI executables, and a GitHub Release with `SHA256SUMS.txt`.
+A `v*` tag runs [`.github/workflows/publish-to-nuget.yml`](.github/workflows/publish-to-nuget.yml): tests, Authenticode signing via SignRelay of the NativeAOT CLI executables, self-contained GUI executables, and the managed assemblies inside the tool package, NuGet push of the signed tool package and symbol package, and a GitHub Release with `SHA256SUMS.txt`.
 
 ## Support policy
 

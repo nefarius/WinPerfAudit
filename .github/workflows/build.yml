@@ -135,6 +135,26 @@ jobs:
           dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/gui-${{ matrix.rid }}
           Copy-Item "artifacts/gui-${{ matrix.rid }}/WinPerfAudit-GUI.exe" "artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe"
 
+      - name: Publish framework-dependent .NET Tool for SignRelay dry-run
+        if: matrix.rid == 'win-x64'
+        run: dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release
+
+      - name: Validate SignRelay submission (dry-run)
+        if: matrix.rid == 'win-x64'
+        uses: nefarius/SignRelay@31a8d34f0d7da6e44e9c4a794b0f51e0f5f2e8fd # v1.4.0
+        with:
+          server: https://relay.invalid
+          token: dry-run-token-0123456789abcdef0123456789
+          tool-version: '1.4.0'
+          dry-run: true
+          in-place: true
+          files: |
+            artifacts/winperf-audit-win-x64.exe
+            artifacts/WinPerfAudit-GUI-win-x64.exe
+            src/WinPerfAudit/bin/Release/net10.0/publish/winperf-audit.dll
+            src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Core.dll
+            src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Windows.dll
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: winperf-audit-${{ matrix.rid }}
