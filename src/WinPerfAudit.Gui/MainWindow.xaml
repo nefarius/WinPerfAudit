@@ -99,6 +99,7 @@
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
@@ -110,7 +111,18 @@
       </StackPanel>
     </DockPanel>
 
-    <TabControl x:Name="MainTabs" Grid.Row="1" Margin="16,0,16,8" Background="Transparent" BorderThickness="0"
+    <Border x:Name="UpdateBanner" Grid.Row="1" Visibility="Collapsed" Background="{StaticResource CardSurface}"
+            BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="22,0,22,8">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="Open Releases" Style="{StaticResource AccentButton}" Click="OpenUpdateReleases_OnClick" Margin="8,0,0,0"/>
+          <Button Content="Dismiss" Style="{StaticResource ActionButton}" Click="DismissUpdateBanner_OnClick" Margin="8,0,0,0"/>
+        </StackPanel>
+        <TextBlock x:Name="UpdateBannerText" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      </DockPanel>
+    </Border>
+
+    <TabControl x:Name="MainTabs" Grid.Row="2" Margin="16,0,16,8" Background="Transparent" BorderThickness="0"
                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <TabItem Header="System Audit">
         <Grid Margin="8">
@@ -271,7 +283,7 @@
       </TabItem>
     </TabControl>
 
-    <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="22,8">
+    <Border Grid.Row="3" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="22,8">
       <DockPanel>
         <TextBlock x:Name="VersionLabel" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" FontSize="12"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
