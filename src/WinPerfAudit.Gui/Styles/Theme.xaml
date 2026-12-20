@@ -15,6 +15,10 @@
   <SolidColorBrush x:Key="CriticalSurface" Color="#3F1D24"/>
   <SolidColorBrush x:Key="HighSurface" Color="#3B2416"/>
   <SolidColorBrush x:Key="MediumSurface" Color="#3A3116"/>
+  <SolidColorBrush x:Key="ScrollBarTrackHover" Color="#162032"/>
+  <SolidColorBrush x:Key="ScrollBarThumb" Color="#475569"/>
+  <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#64748B"/>
+  <SolidColorBrush x:Key="ScrollBarThumbPressed" Color="#94A3B8"/>
 
   <Style x:Key="Caption" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
@@ -98,6 +102,193 @@
     </Setter>
   </Style>
 
+  <Style x:Key="ScrollBarPageButton" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RepeatButton">
+          <Border Background="Transparent"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="VerticalScrollBarThumb" TargetType="Thumb">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent">
+            <Border x:Name="ThumbVisual"
+                    Width="4"
+                    MinHeight="28"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Stretch"
+                    CornerRadius="2"
+                    Background="{StaticResource ScrollBarThumb}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="ThumbVisual" Property="Width" Value="8"/>
+              <Setter TargetName="ThumbVisual" Property="CornerRadius" Value="4"/>
+              <Setter TargetName="ThumbVisual" Property="Background" Value="{StaticResource ScrollBarThumbHover}"/>
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="ThumbVisual" Property="Width" Value="8"/>
+              <Setter TargetName="ThumbVisual" Property="CornerRadius" Value="4"/>
+              <Setter TargetName="ThumbVisual" Property="Background" Value="{StaticResource ScrollBarThumbPressed}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="HorizontalScrollBarThumb" TargetType="Thumb">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="MinWidth" Value="28"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent">
+            <Border x:Name="ThumbVisual"
+                    Height="4"
+                    MinWidth="28"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    CornerRadius="2"
+                    Background="{StaticResource ScrollBarThumb}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="ThumbVisual" Property="Height" Value="8"/>
+              <Setter TargetName="ThumbVisual" Property="CornerRadius" Value="4"/>
+              <Setter TargetName="ThumbVisual" Property="Background" Value="{StaticResource ScrollBarThumbHover}"/>
+            </Trigger>
+            <Trigger Property="IsDragging" Value="True">
+              <Setter TargetName="ThumbVisual" Property="Height" Value="8"/>
+              <Setter TargetName="ThumbVisual" Property="CornerRadius" Value="4"/>
+              <Setter TargetName="ThumbVisual" Property="Background" Value="{StaticResource ScrollBarThumbPressed}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="ScrollBar">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Width" Value="12"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Grid Background="Transparent" SnapsToDevicePixels="True">
+            <Border x:Name="TrackSurface"
+                    Background="Transparent"
+                    CornerRadius="6"/>
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton x:Name="PageDecrease"
+                              Style="{StaticResource ScrollBarPageButton}"
+                              Command="{x:Static ScrollBar.PageUpCommand}"/>
+              </Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb x:Name="ThumbPart" Style="{StaticResource VerticalScrollBarThumb}"/>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton x:Name="PageIncrease"
+                              Style="{StaticResource ScrollBarPageButton}"
+                              Command="{x:Static ScrollBar.PageDownCommand}"/>
+              </Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+              <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+              <Setter TargetName="PageDecrease" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/>
+              <Setter TargetName="PageIncrease" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+              <Setter TargetName="ThumbPart" Property="Style" Value="{StaticResource HorizontalScrollBarThumb}"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="TrackSurface" Property="Background" Value="{StaticResource ScrollBarTrackHover}"/>
+            </Trigger>
+            <Trigger SourceName="ThumbPart" Property="IsDragging" Value="True">
+              <Setter TargetName="TrackSurface" Property="Background" Value="{StaticResource ScrollBarTrackHover}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="Width" Value="Auto"/>
+        <Setter Property="Height" Value="12"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style TargetType="ScrollViewer">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <Grid Background="{TemplateBinding Background}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <ScrollContentPresenter Grid.Row="0"
+                                    Grid.Column="0"
+                                    Margin="{TemplateBinding Padding}"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    CanContentScroll="{TemplateBinding CanContentScroll}"
+                                    CanHorizontallyScroll="False"
+                                    CanVerticallyScroll="False"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar"
+                       Grid.Row="0"
+                       Grid.Column="1"
+                       Orientation="Vertical"
+                       Focusable="False"
+                       Margin="4,0,0,0"
+                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                       Maximum="{TemplateBinding ScrollableHeight}"
+                       ViewportSize="{TemplateBinding ViewportHeight}"
+                       Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+            <ScrollBar x:Name="PART_HorizontalScrollBar"
+                       Grid.Row="1"
+                       Grid.Column="0"
+                       Orientation="Horizontal"
+                       Focusable="False"
+                       Margin="0,4,0,0"
+                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"
+                       Maximum="{TemplateBinding ScrollableWidth}"
+                       ViewportSize="{TemplateBinding ViewportWidth}"
+                       Value="{Binding HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+            <Border Grid.Row="1" Grid.Column="1" Background="Transparent"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
     <Setter Property="Background" Value="{StaticResource CardSurface}"/>
@@ -160,6 +351,187 @@
   <Style TargetType="CheckBox">
     <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent" SnapsToDevicePixels="True">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="Box"
+                    Width="18"
+                    Height="18"
+                    CornerRadius="4"
+                    Background="{StaticResource ButtonSurface}"
+                    BorderBrush="{StaticResource Divider}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+              <Grid>
+                <Path x:Name="CheckMark"
+                      Visibility="Collapsed"
+                      Data="M 3.6,9.1 L 7.4,12.8 L 14.4,5.2"
+                      Stroke="{StaticResource OnAccent}"
+                      StrokeThickness="2"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"/>
+                <Rectangle x:Name="Dash"
+                           Visibility="Collapsed"
+                           Width="8"
+                           Height="2"
+                           RadiusX="1"
+                           RadiusY="1"
+                           Fill="{StaticResource OnAccent}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <ContentPresenter Grid.Column="1"
+                              Margin="8,0,0,0"
+                              VerticalAlignment="Center"
+                              HorizontalAlignment="Left"
+                              RecognizesAccessKey="True"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+              <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+              <Setter TargetName="Dash" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45"/>
+              <Setter Property="Cursor" Value="Arrow"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="Expander">
+    <Setter Property="Foreground" Value="{StaticResource PrimaryText}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <DockPanel>
+            <ToggleButton x:Name="HeaderSite"
+                          DockPanel.Dock="Top"
+                          Cursor="Hand"
+                          Focusable="True"
+                          HorizontalContentAlignment="Stretch"
+                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                          Content="{TemplateBinding Header}"
+                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                          ContentTemplateSelector="{TemplateBinding HeaderTemplateSelector}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="HeaderBorder"
+                          Background="Transparent"
+                          BorderBrush="Transparent"
+                          BorderThickness="1"
+                          CornerRadius="4"
+                          Padding="0,2">
+                    <DockPanel LastChildFill="True">
+                      <Border x:Name="ChevronHost"
+                              DockPanel.Dock="Left"
+                              Width="22"
+                              Height="22"
+                              CornerRadius="4"
+                              Background="Transparent"
+                              Margin="0,0,8,0"
+                              VerticalAlignment="Center">
+                        <Path x:Name="Chevron"
+                              Data="M 8,5 L 13,11 L 8,17"
+                              Stroke="{StaticResource MutedText}"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              RenderTransformOrigin="0.5,0.5">
+                          <Path.RenderTransform>
+                            <RotateTransform Angle="0"/>
+                          </Path.RenderTransform>
+                        </Path>
+                      </Border>
+                      <ContentPresenter VerticalAlignment="Center"
+                                        HorizontalAlignment="Stretch"
+                                        RecognizesAccessKey="True"
+                                        Content="{TemplateBinding Content}"
+                                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                                        ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"/>
+                    </DockPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="ChevronHost" Property="Background" Value="{StaticResource ButtonSurface}"/>
+                      <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Accent}"/>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                      <Setter TargetName="HeaderBorder" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                      <Setter TargetName="ChevronHost" Property="Background" Value="{StaticResource ButtonSurface}"/>
+                      <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource Accent}"/>
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Trigger.EnterActions>
+                        <BeginStoryboard>
+                          <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Chevron"
+                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                             To="90"
+                                             Duration="0:0:0.12"/>
+                          </Storyboard>
+                        </BeginStoryboard>
+                      </Trigger.EnterActions>
+                      <Trigger.ExitActions>
+                        <BeginStoryboard>
+                          <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Chevron"
+                                             Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                             To="0"
+                                             Duration="0:0:0.12"/>
+                          </Storyboard>
+                        </BeginStoryboard>
+                      </Trigger.ExitActions>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter x:Name="ExpandSite"
+                              DockPanel.Dock="Bottom"
+                              Visibility="Collapsed"
+                              Focusable="False"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style TargetType="TabControl">
