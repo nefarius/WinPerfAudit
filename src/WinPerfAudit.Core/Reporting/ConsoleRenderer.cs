@@ -4,7 +4,7 @@ namespace WinPerfAudit.Core.Reporting;
 
 public static class ConsoleRenderer
 {
-    public static void RenderAudit(AuditSnapshot s, TextWriter output, bool useColor = true)
+    public static void RenderAudit(AuditSnapshot s, TextWriter output, bool useColor = true, bool htmlReportAvailable = true)
     {
         string C(string code, string text)
         {
@@ -72,7 +72,9 @@ public static class ConsoleRenderer
             }
 
             output.WriteLine();
-            output.WriteLine("Open the HTML report saved with this run for full step-by-step instructions. After a fix, Restart if asked, re-run audit, then compare with: winperf-audit diff before.json after.json");
+            output.WriteLine(htmlReportAvailable
+                ? "Open the HTML report saved with this run for full step-by-step instructions. After a fix, Restart if asked, re-run audit, then compare with: winperf-audit diff before.json after.json"
+                : "HTML output was skipped. After a fix, Restart if asked, re-run audit, then compare with: winperf-audit diff before.json after.json");
         }
 
         if (s.CollectionWarnings.Count > 0)

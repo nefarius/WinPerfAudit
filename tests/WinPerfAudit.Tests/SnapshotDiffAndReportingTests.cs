@@ -104,6 +104,8 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("PlaycastService", html);
         Assert.Contains("Start Here", html);
         Assert.Contains("What to Do", html);
+        Assert.Contains("<h4 class=\"rem-title\">What to Do</h4>", html);
+        Assert.Contains("aria-label=\"Copy ", html);
         Assert.Contains("<ol class=\"steps\">", html);
         Assert.Contains("troubleshooting guide", html, StringComparison.OrdinalIgnoreCase);
 
@@ -789,6 +791,12 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("... (+3 more in HTML/JSON)", console, StringComparison.Ordinal);
         Assert.Contains("Next:", console, StringComparison.Ordinal);
         Assert.Contains("Open the HTML report saved with this run", console, StringComparison.Ordinal);
+
+        using var noHtmlWriter = new StringWriter();
+        ConsoleRenderer.RenderAudit(evaluated, noHtmlWriter, useColor: false, htmlReportAvailable: false);
+        string noHtmlConsole = noHtmlWriter.ToString();
+        Assert.Contains("HTML output was skipped", noHtmlConsole, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open the HTML report saved with this run", noHtmlConsole, StringComparison.Ordinal);
     }
 
     [Fact]

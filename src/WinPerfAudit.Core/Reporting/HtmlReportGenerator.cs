@@ -82,12 +82,12 @@ public static class HtmlReportGenerator
                         sb.AppendLine($"    <li>{E(ev)}</li>");
                     sb.AppendLine("  </ul>");
                 }
-                if (f.RemediationSteps.Count > 0 || f.RemediationCommands.Count > 0)
+                if (f.RemediationSteps.Count > 0 || f.RemediationCommands.Count > 0 || f.RequiresAdmin || f.RequiresReboot)
                 {
                     sb.AppendLine("  <div class=\"remediation\">");
                     if (f.RemediationSteps.Count > 0)
                     {
-                        sb.AppendLine("    <div class=\"rem-title\">What to Do</div>");
+                        sb.AppendLine("    <h4 class=\"rem-title\">What to Do</h4>");
                         sb.AppendLine("    <ol class=\"steps\">");
                         foreach (var step in f.RemediationSteps)
                             sb.AppendLine($"      <li>{E(step)}</li>");
@@ -95,16 +95,14 @@ public static class HtmlReportGenerator
                     }
                     if (f.RemediationCommands.Count > 0)
                     {
-                        sb.Append("    <div class=\"rem-title\">Optional Commands");
+                        sb.Append("    <h4 class=\"rem-title\">Optional Commands");
                         if (f.RequiresAdmin)
                             sb.Append(" <span class=\"pill\">Admin Required</span>");
                         if (f.RequiresReboot)
                             sb.Append(" <span class=\"pill\">Restart Required</span>");
-                        sb.AppendLine("</div>");
+                        sb.AppendLine("</h4>");
                         foreach (var cmd in f.RemediationCommands)
-                        {
-                            sb.AppendLine($"    <div class=\"cmd-row\"><code>{E(cmd)}</code><button class=\"copy\" onclick=\"copyText(this)\">Copy</button></div>");
-                        }
+                            AppendCopyRow(sb, cmd);
                     }
                     else if (f.RequiresAdmin || f.RequiresReboot)
                     {
@@ -313,12 +311,15 @@ public static class HtmlReportGenerator
         sb.AppendLine("    <li>Apply one root-cause fix at a time. Save your work, then use Start -&gt; Power -&gt; Restart. Shut Down can skip a full reset because of Windows Fast Startup.</li>");
         sb.AppendLine("    <li>Wait about two minutes at idle, run the audit again, then compare snapshots with the commands below.</li>");
         sb.AppendLine("  </ol>");
-        sb.AppendLine("  <div class=\"remediation\"><div class=\"rem-title\">Verify After a Fix</div>");
-        sb.AppendLine("    <div class=\"cmd-row\"><code>winperf-audit audit</code><button class=\"copy\" onclick=\"copyText(this)\">Copy</button></div>");
-        sb.AppendLine("    <div class=\"cmd-row\"><code>winperf-audit diff before.json after.json</code><button class=\"copy\" onclick=\"copyText(this)\">Copy</button></div>");
+        sb.AppendLine("  <div class=\"remediation\"><h4 class=\"rem-title\">Verify After a Fix</h4>");
+        AppendCopyRow(sb, "winperf-audit audit");
+        AppendCopyRow(sb, "winperf-audit diff before.json after.json");
         sb.AppendLine("  </div>");
         sb.AppendLine("</div>");
     }
+
+    private static void AppendCopyRow(StringBuilder sb, string command) =>
+        sb.AppendLine($"    <div class=\"cmd-row\"><code>{E(command)}</code><button class=\"copy\" aria-label=\"Copy {E(command)}\" onclick=\"copyText(this)\">Copy</button></div>");
 
     private static void RenderProcessTable(StringBuilder sb, string title, IReadOnlyList<ProcessSample> procs)
     {
@@ -394,11 +395,12 @@ h3 { margin:0 0 10px; font-size:16px; }
 .evidence { margin:8px 0 12px; padding-left:18px; color:#cbd5e1; font-size:13.5px; }
 .start-here { border-left:4px solid var(--accent); }
 .start-here a { color:var(--accent); }
-.steps { margin:8px 0 12px; padding-left:20px; color:#e2e8f0; }
+.steps { margin:8px 0 12px; padding-left:20px; color:var(--text); }
 .steps li { margin:6px 0; }
 .root-callout { background:#1e293b; border:1px solid var(--border); border-radius:8px; padding:10px 12px; color:#fde68a; }
 .remediation { background:#0a0f1d; border:1px solid var(--border); border-radius:8px; padding:12px; }
 .rem-title { font-size:12px; font-weight:700; color:var(--ok); margin:10px 0 6px; text-transform:uppercase; }
+h4.rem-title { font-size:12px; }
 .rem-title:first-child { margin-top:0; }
 .pill { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; background:#1e293b; color:#fde68a; font-size:11px; font-weight:700; text-transform:none; }
 .pills { margin-top:8px; }

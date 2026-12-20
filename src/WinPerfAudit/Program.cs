@@ -154,21 +154,24 @@ internal static class Program
             return 64;
         }
 
+        bool htmlRequested = !skipHtml && htmlPath is not null;
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+            ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor, htmlReportAvailable: htmlRequested);
+
         var json = JsonSerializer.Serialize(evaluated, AuditJsonContext.Default.AuditSnapshot);
         WriteAllTextAtomic(jsonPath, json);
 
         string? writtenHtmlPath = null;
-        if (!skipHtml && htmlPath is not null)
+        if (htmlRequested)
         {
             var html = HtmlReportGenerator.GenerateAuditHtml(evaluated);
-            WriteAllTextAtomic(htmlPath, html);
+            WriteAllTextAtomic(htmlPath!, html);
             writtenHtmlPath = htmlPath;
         }
 
         using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
         {
             bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
-            ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor);
             Console.WriteLine();
             WriteSavedPath("Saved JSON snapshot :", jsonPath, useHyperlinks);
             if (writtenHtmlPath is not null)
@@ -252,6 +255,9 @@ internal static class Program
         }
 
         var diff = SnapshotDiffer.Compare(before, after, Path.GetFileName(positional[0]), Path.GetFileName(positional[1]));
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+            ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
+
         if (jsonPath is not null)
             WriteAllTextAtomic(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
         if (htmlPath is not null)
@@ -260,7 +266,6 @@ internal static class Program
         using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
         {
             bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
-            ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
             if (jsonPath is not null)
                 WriteSavedPath("Saved JSON diff :", jsonPath, useHyperlinks);
             if (htmlPath is not null)
@@ -352,7 +357,7 @@ internal static class Program
 
         try
         {
-            Process.Start(new ProcessStartInfo(Path.GetFullPath(htmlPath)) { UseShellExecute = true });
+            using Process? launched = Process.Start(new ProcessStartInfo(Path.GetFullPath(htmlPath)) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException or IOException)
         {
