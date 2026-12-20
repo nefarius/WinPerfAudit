@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Principal;
@@ -72,6 +73,7 @@ internal static class Program
         bool verifyBoost = false;
         bool skipHtml = false;
         bool noColorFlag = false;
+        bool openHtml = false;
         string? jsonPath = null;
         string? htmlPath = null;
 
@@ -96,6 +98,9 @@ internal static class Program
                     break;
                 case "--no-color":
                     noColorFlag = true;
+                    break;
+                case "--open":
+                    openHtml = true;
                     break;
                 case "--help" or "-h":
                     PrintUsage();
@@ -137,8 +142,6 @@ internal static class Program
         };
 
         var evaluated = RuleEngine.Evaluate(rawSnapshot);
-        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
-            ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor);
 
         string stamp = $"{LimitDefaultFilenameHostToken(SanitizeFileToken(sysInfo.MachineName))}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
         jsonPath ??= $"winperf-audit_{stamp}.json";
@@ -153,15 +156,26 @@ internal static class Program
 
         var json = JsonSerializer.Serialize(evaluated, AuditJsonContext.Default.AuditSnapshot);
         WriteAllTextAtomic(jsonPath, json);
-        Console.WriteLine();
-        Console.WriteLine($"Saved JSON snapshot : {Path.GetFullPath(jsonPath)}");
 
+        string? writtenHtmlPath = null;
         if (!skipHtml && htmlPath is not null)
         {
             var html = HtmlReportGenerator.GenerateAuditHtml(evaluated);
             WriteAllTextAtomic(htmlPath, html);
-            Console.WriteLine($"Saved HTML report   : {Path.GetFullPath(htmlPath)}");
+            writtenHtmlPath = htmlPath;
         }
+
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+        {
+            bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
+            ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor);
+            Console.WriteLine();
+            WriteSavedPath("Saved JSON snapshot :", jsonPath, useHyperlinks);
+            if (writtenHtmlPath is not null)
+                WriteSavedPath("Saved HTML report   :", writtenHtmlPath, useHyperlinks);
+        }
+
+        TryOpenHtmlReport(openHtml, writtenHtmlPath);
 
         int exit = evaluated.Findings.Any(f => f.Severity == Severity.Critical) ? 2
             : evaluated.Findings.Any(f => f.Severity == Severity.High) ? 1
@@ -183,6 +197,7 @@ internal static class Program
         string? htmlPath = null;
         string? jsonPath = null;
         bool noColorFlag = false;
+        bool openHtml = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -196,6 +211,9 @@ internal static class Program
                     break;
                 case "--no-color":
                     noColorFlag = true;
+                    break;
+                case "--open":
+                    openHtml = true;
                     break;
                 default:
                     if (!args[i].StartsWith('-'))
@@ -234,20 +252,22 @@ internal static class Program
         }
 
         var diff = SnapshotDiffer.Compare(before, after, Path.GetFileName(positional[0]), Path.GetFileName(positional[1]));
-        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
-            ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
-
         if (jsonPath is not null)
-        {
             WriteAllTextAtomic(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
-            Console.WriteLine($"Saved JSON diff : {Path.GetFullPath(jsonPath)}");
+        if (htmlPath is not null)
+            WriteAllTextAtomic(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
+
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+        {
+            bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
+            ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
+            if (jsonPath is not null)
+                WriteSavedPath("Saved JSON diff :", jsonPath, useHyperlinks);
+            if (htmlPath is not null)
+                WriteSavedPath("Saved HTML diff :", htmlPath, useHyperlinks);
         }
 
-        if (htmlPath is not null)
-        {
-            WriteAllTextAtomic(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
-            Console.WriteLine($"Saved HTML diff : {Path.GetFullPath(htmlPath)}");
-        }
+        TryOpenHtmlReport(openHtml, htmlPath);
 
         if (!diff.EtwComparisonComplete)
             Console.Error.WriteLine("ETW session comparison skipped because enumeration failed on one or both snapshots.");
@@ -279,10 +299,16 @@ internal static class Program
 
         string input = args[0];
         string htmlOut = Path.ChangeExtension(input, ".html");
+        bool noColorFlag = false;
+        bool openHtml = false;
         for (int i = 1; i < args.Length; i++)
         {
             if (args[i] is "--html" or "-o" && i + 1 < args.Length)
                 htmlOut = args[++i];
+            else if (args[i] is "--no-color")
+                noColorFlag = true;
+            else if (args[i] is "--open")
+                openHtml = true;
         }
 
         if (SamePath(htmlOut, input))
@@ -297,8 +323,41 @@ internal static class Program
         warnings.Add($"Rendered from an imported snapshot of '{snap.System.MachineName}'. Confirm remediation targets that host before running commands.");
         var reEvaluated = RuleEngine.Evaluate(snap with { CollectionWarnings = warnings });
         WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
-        Console.WriteLine($"Rendered HTML report: {Path.GetFullPath(htmlOut)}");
+        using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
+        {
+            bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
+            WriteSavedPath("Rendered HTML report:", htmlOut, useHyperlinks);
+        }
+
+        TryOpenHtmlReport(openHtml, htmlOut);
         return 0;
+    }
+
+    private static void WriteSavedPath(string label, string path, bool useHyperlinks)
+    {
+        string full = Path.GetFullPath(path);
+        Console.WriteLine($"{label} {ConsoleHyperlink.FormatFilePath(full, useHyperlinks)}");
+    }
+
+    private static void TryOpenHtmlReport(bool openHtml, string? htmlPath)
+    {
+        if (!openHtml)
+            return;
+
+        if (string.IsNullOrWhiteSpace(htmlPath))
+        {
+            Console.Error.WriteLine("No HTML report was generated, so --open has nothing to launch. Omit --no-html, or pass --html for diff.");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(Path.GetFullPath(htmlPath)) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException or IOException)
+        {
+            Console.Error.WriteLine($"Could not open the HTML report in the default browser: {ex.Message}");
+        }
     }
 
     private static string SanitizeFileToken(string value)
@@ -382,8 +441,8 @@ WinPerfAudit v{ToolVersion} — Deterministic Windows Performance & Idle Overhea
 
 Usage:
   winperf-audit audit [options]
-  winperf-audit diff <before.json> <after.json> [--html diff.html] [--json diff.json]
-  winperf-audit render <snapshot.json> [--html report.html]
+  winperf-audit diff <before.json> <after.json> [--html diff.html] [--json diff.json] [--open]
+  winperf-audit render <snapshot.json> [--html report.html] [--open]
 
 Audit Options:
   -d, --duration <sec>   Sampling window in seconds (2..60, default: 5)
@@ -392,6 +451,7 @@ Audit Options:
   -o, --html <path>      Output path for self-contained HTML report
   --no-html              Skip generating HTML report
   --no-color             Disable ANSI color output
+  --open                 Open the generated HTML report in the default browser
 
 Exit Codes:
   0  Clean / Info / Low / Medium only

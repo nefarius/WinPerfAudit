@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 using Xunit;
@@ -679,6 +680,77 @@ public sealed class RuleEngineTests
         Assert.Contains("$cs", script, StringComparison.Ordinal);
         Assert.Contains("AutomaticManagedPagefile", script, StringComparison.Ordinal);
         Assert.Contains("$true", script, StringComparison.Ordinal);
+        Assert.Contains(mem.RemediationSteps, s => s.Contains("sysdm.cpl", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(mem.RemediationCommands, c => c.Contains("shutdown", StringComparison.OrdinalIgnoreCase));
+        Assert.True(mem.RequiresAdmin);
+        Assert.True(mem.RequiresReboot);
+    }
+
+    [Fact]
+    public void BrokenPreFixSnapshot_LinksSymptomsToRootCausesAndKeepsCommandsRunnable()
+    {
+        var evaluated = RuleEngine.Evaluate(CreateBrokenPreFixSnapshot());
+
+        var dv = Assert.Single(evaluated.Findings, f => f.Id == "DV-001");
+        Assert.Equal(["verifier /reset"], dv.RemediationCommands);
+        Assert.True(dv.RequiresAdmin);
+        Assert.True(dv.RequiresReboot);
+        Assert.Contains(dv.RemediationSteps, s => s.Contains("Restart", StringComparison.Ordinal));
+
+        foreach (var finding in evaluated.Findings)
+        {
+            foreach (var cmd in finding.RemediationCommands)
+            {
+                Assert.DoesNotContain("shutdown /r /t 0", cmd, StringComparison.OrdinalIgnoreCase);
+                Assert.False(cmd.TrimStart().StartsWith('#'), $"Comment-prefixed command is not runnable in cmd.exe: {cmd}");
+                Assert.DoesNotContain("Inspect ", cmd, StringComparison.Ordinal);
+                Assert.DoesNotContain("Check DV-001", cmd, StringComparison.Ordinal);
+            }
+        }
+
+        var mem004 = Assert.Single(evaluated.Findings, f => f.Id == "MEM-004");
+        Assert.True(mem004.IsLikelySymptom);
+        Assert.Contains("DV-001", mem004.RelatedRootCauseIds);
+
+        var cpu001 = Assert.Single(evaluated.Findings, f => f.Id == "CPU-001");
+        Assert.True(cpu001.IsLikelySymptom);
+        Assert.Contains("DV-001", cpu001.RelatedRootCauseIds);
+
+        var mem002Or003 = evaluated.Findings.Where(f => f.Id is "MEM-002" or "MEM-003").ToList();
+        Assert.NotEmpty(mem002Or003);
+        Assert.All(mem002Or003, f =>
+        {
+            Assert.True(f.IsLikelySymptom);
+            Assert.Contains("MEM-001", f.RelatedRootCauseIds);
+        });
+    }
+
+    [Fact]
+    public void SourceGeneratedJson_DefaultsMissingRemediationGuidanceFields()
+    {
+        const string json = """
+            {
+              "findings": [
+                {
+                  "id": "CPU-002",
+                  "severity": "Medium",
+                  "category": "CPU & Kernel",
+                  "title": "High idle context switch rate",
+                  "summary": "Polling.",
+                  "remediationCommands": []
+                }
+              ]
+            }
+            """;
+
+        var restored = JsonSerializer.Deserialize(json, AuditJsonContext.Default.AuditSnapshot);
+        Assert.NotNull(restored);
+        var finding = Assert.Single(restored!.Findings);
+        Assert.Equal("CPU-002", finding.Id);
+        Assert.Empty(finding.RemediationSteps);
+        Assert.False(finding.RequiresAdmin);
+        Assert.False(finding.IsLikelySymptom);
+        Assert.Empty(finding.RelatedRootCauseIds);
     }
 
     [Fact]
@@ -887,7 +959,9 @@ public sealed class RuleEngineTests
 
         var unsafeFinding = Assert.Single(unsafeSnap.Findings, f => f.Id.StartsWith("ETW-SES-", StringComparison.Ordinal));
         string unsafeRemediation = string.Join("\n", unsafeFinding.RemediationCommands);
-        Assert.Contains("unsafe characters", unsafeRemediation, StringComparison.OrdinalIgnoreCase);
+        string unsafeSteps = string.Join("\n", unsafeFinding.RemediationSteps);
+        Assert.Contains("unsafe", unsafeSteps, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("logman query -ets", unsafeRemediation, StringComparison.Ordinal);
         Assert.DoesNotContain("rm -rf", unsafeRemediation, StringComparison.Ordinal);
         Assert.DoesNotContain("logman query \"evil", unsafeRemediation, StringComparison.Ordinal);
         Assert.DoesNotContain("sc stop", unsafeRemediation, StringComparison.OrdinalIgnoreCase);

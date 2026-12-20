@@ -17,7 +17,7 @@ Deterministic, zero-LLM Windows performance and idle-overhead triage CLI (`winpe
 
 ## About
 
-`winperf-audit` runs a short read-only audit, scores system health, and flags concrete root causes with copy-pasteable remediation commands. Each run writes a portable JSON snapshot and a self-contained HTML report. `diff` compares two snapshots (before a change and after it). `render` rebuilds the HTML report from a saved snapshot.
+`winperf-audit` runs a short read-only audit, scores system health, and flags concrete root causes with plain-English steps and optional copy-pasteable commands. Each run writes a portable JSON snapshot and a self-contained HTML report. `diff` compares two snapshots (before a change and after it). `render` rebuilds the HTML report from a saved snapshot. Beginner fix steps for every finding ID are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 
 The packaged tool is [`Nefarius.Utilities.WinPerfAudit`](https://www.nuget.org/packages/Nefarius.Utilities.WinPerfAudit/). GitHub Releases also ship standalone NativeAOT executables that do not need a .NET runtime.
 
@@ -86,6 +86,9 @@ Run `audit` in an **elevated** terminal for full ETW session and live Driver Ver
 # Standard 5-second idle audit (console summary + .json + standalone .html)
 winperf-audit audit
 
+# Same audit, then open the HTML report in the default browser
+winperf-audit audit --open
+
 # Longer window and per-core-class CPU boost verification
 winperf-audit audit --duration 10 --verify-boost
 
@@ -96,10 +99,12 @@ winperf-audit diff before.json after.json --html diff.html
 winperf-audit render snapshot.json --html report.html
 ```
 
+On Windows Terminal, VS Code, and other OSC 8 terminals, the saved JSON and HTML paths are clickable: **Ctrl+Click** a path to open it. `--no-color`, redirected output, and classic `conhost.exe` keep plain paths.
+
 ```text
 winperf-audit audit [options]
-winperf-audit diff <before.json> <after.json> [--html diff.html] [--json diff.json] [--no-color]
-winperf-audit render <snapshot.json> [--html report.html]
+winperf-audit diff <before.json> <after.json> [--html diff.html] [--json diff.json] [--no-color] [--open]
+winperf-audit render <snapshot.json> [--html report.html] [--no-color] [--open]
 winperf-audit --version
 ```
 
@@ -113,9 +118,12 @@ Audit options:
 | `-o`, `--html <path>` | HTML report path. When omitted, `audit` writes `winperf-audit_<host>_<timestamp>_<pid>.html` in the working directory. A custom `--json` path does not change that location |
 | `--no-html` | Skip the HTML report |
 | `--no-color` | Disable ANSI color on the console summary |
+| `--open` | Open the generated HTML report in the default browser |
 | `-h`, `--help` | Print usage |
 
-`diff` accepts `--html` / `-o`, `--json` / `-j`, and `--no-color`. `render` accepts `--html` / `-o`. JSON and HTML output paths must be distinct, and `diff` / `render` refuse to overwrite an input snapshot.
+`diff` accepts `--html` / `-o`, `--json` / `-j`, `--no-color`, and `--open`. `render` accepts `--html` / `-o`, `--no-color`, and `--open`. JSON and HTML output paths must be distinct, and `diff` / `render` refuse to overwrite an input snapshot. `--open` is ignored with a stderr note when no HTML report was written (`audit --no-html`, or `diff` without `--html`).
+
+After a finding is fixed, follow [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md): Restart if asked, wait at idle, re-run `audit`, then `diff` the before and after JSON snapshots. The HTML report lists root causes first and keeps symptom findings for a re-check.
 
 The parser does not reject unknown flags.
 

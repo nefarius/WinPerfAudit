@@ -59,14 +59,52 @@ public static class KnownCatalog
         ["ismc"] = "Intel graphics / system driver non-paged allocation"
     };
 
-    public static readonly Dictionary<string, (string Vendor, string[] RelatedServices)> KnownTelemetrySessions =
+    public static readonly Dictionary<string, KnownTelemetrySession> KnownTelemetrySessions =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["intel.collector.lbr"] = ("Intel Telemetry / Collector", ["IntelCollectorService", "IntelTelemetryAgent", "ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"]),
-            ["DCA_PMON"] = ("Intel Graphics Software / PresentMon", ["Intel Analytics Service", "IntelCollectorService"]),
-            ["pm2_igs"] = ("Intel Graphics Software / PresentMon", ["IntelGraphicsSoftwareService", "PresentMonSharedService"]),
-            ["PMService"] = ("Intel PresentMon Shared Service", ["PresentMonSharedService"]),
-            ["NT Kernel Logger"] = ("System-wide NT Kernel Trace (often started by Intel SUR / profiling tools)", ["ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"])
+            ["intel.collector.lbr"] = new(
+                "Intel Telemetry / Collector",
+                ["IntelCollectorService", "IntelTelemetryAgent", "ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"],
+                [
+                    "This recorder usually belongs to Intel software, not to Windows itself.",
+                    "Open Intel Graphics Software or Intel Driver & Support Assistant and turn off the Intel Computing Improvement Program / telemetry option if it is listed.",
+                    "If you do not use those Intel apps, uninstall Intel Computing Improvement Program or the leftover Intel telemetry component from Settings -> Apps -> Installed apps, then Restart.",
+                    "Leave Windows services you do not recognize running. Only change an Intel app or service after you have confirmed it is the owner."
+                ]),
+            ["DCA_PMON"] = new(
+                "Intel Graphics Software / PresentMon",
+                ["Intel Analytics Service", "IntelCollectorService"],
+                [
+                    "This recorder usually belongs to Intel Graphics Software or PresentMon, not to Windows itself.",
+                    "Open Intel Graphics Software and turn off performance overlays, PresentMon capture, or analytics/telemetry options if they are enabled.",
+                    "If you do not use Intel Graphics Software, uninstall it from Settings -> Apps -> Installed apps, then Restart.",
+                    "Leave Windows services you do not recognize running. Only change an Intel app or service after you have confirmed it is the owner."
+                ]),
+            ["pm2_igs"] = new(
+                "Intel Graphics Software / PresentMon",
+                ["IntelGraphicsSoftwareService", "PresentMonSharedService"],
+                [
+                    "This recorder usually belongs to Intel Graphics Software / PresentMon, not to Windows itself.",
+                    "Open Intel Graphics Software and turn off the PresentMon overlay, performance capture, or similar monitoring option.",
+                    "If you do not use Intel Graphics Software, uninstall it from Settings -> Apps -> Installed apps, then Restart.",
+                    "Leave Windows services you do not recognize running. Only change an Intel app or service after you have confirmed it is the owner."
+                ]),
+            ["PMService"] = new(
+                "Intel PresentMon Shared Service",
+                ["PresentMonSharedService"],
+                [
+                    "This recorder usually belongs to Intel PresentMon, not to Windows itself.",
+                    "Close PresentMon or Intel Graphics Software overlays, or uninstall PresentMon / Intel Graphics Software from Settings -> Apps -> Installed apps if you do not use them, then Restart.",
+                    "Leave Windows services you do not recognize running. Only change PresentMon after you have confirmed it is the owner."
+                ]),
+            ["NT Kernel Logger"] = new(
+                "System-wide NT Kernel Trace (often started by Intel SUR / profiling tools)",
+                ["ESRV_SVC_QUEENCREEK", "USER_ESRV_SVC_QUEENCREEK"],
+                [
+                    "NT Kernel Logger is a Windows kernel recorder. Profiling tools, including some Intel support utilities, sometimes leave it running at idle.",
+                    "Close any Intel support, graphics, or profiling app that is open. If the finding remains after Restart, uninstall leftover Intel telemetry / SUR components you do not use.",
+                    "Do not disable Windows services you do not recognize. Confirm the owning app first."
+                ])
         };
 
     private static readonly HashSet<string> BuiltInWindowsSessions = new(StringComparer.OrdinalIgnoreCase)
@@ -114,3 +152,8 @@ public static class KnownCatalog
     public static string? ResolvePoolTagOwner(string tag) =>
         KnownPoolTags.TryGetValue(tag, out var owner) ? owner : null;
 }
+
+public sealed record KnownTelemetrySession(
+    string Vendor,
+    string[] RelatedServices,
+    string[] UserGuidance);
