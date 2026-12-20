@@ -50,17 +50,35 @@ public static class AuditFileNaming
     public static string DefaultHtmlFileName(string machineName, DateTimeOffset capturedUtc, int processId) =>
         $"winperf-audit_{DefaultSnapshotStamp(machineName, capturedUtc, processId)}.html";
 
-    public static string DefaultDiffHtmlFileName(string beforeLabel, string afterLabel)
+    public static string DefaultDiffHtmlFileName(string beforeLabel, string afterLabel) =>
+        DefaultDiffFileName(beforeLabel, afterLabel, ".html");
+
+    public static string DefaultDiffJsonFileName(string beforeLabel, string afterLabel) =>
+        DefaultDiffFileName(beforeLabel, afterLabel, ".json");
+
+    private static string DefaultDiffFileName(string beforeLabel, string afterLabel, string extension)
     {
+        const int maxComponent = 255;
+        const int guidSuffixLen = 1 + 32 + 4; // .{N}.tmp
+        const string prefix = "winperf-audit-diff_";
+        const string separator = "_vs_";
         string before = SanitizeFileToken(Path.GetFileNameWithoutExtension(beforeLabel));
         string after = SanitizeFileToken(Path.GetFileNameWithoutExtension(afterLabel));
-        return $"winperf-audit-diff_{before}_vs_{after}.html";
+        int budget = maxComponent - guidSuffixLen - prefix.Length - separator.Length - extension.Length;
+        if (budget < 2)
+            budget = 2;
+        int beforeBudget = Math.Max(1, budget / 2);
+        int afterBudget = Math.Max(1, budget - beforeBudget);
+        before = LimitFileToken(before, beforeBudget);
+        after = LimitFileToken(after, afterBudget);
+        return $"{prefix}{before}{separator}{after}{extension}";
     }
 
-    public static string DefaultDiffJsonFileName(string beforeLabel, string afterLabel)
+    private static string LimitFileToken(string token, int maxLength)
     {
-        string before = SanitizeFileToken(Path.GetFileNameWithoutExtension(beforeLabel));
-        string after = SanitizeFileToken(Path.GetFileNameWithoutExtension(afterLabel));
-        return $"winperf-audit-diff_{before}_vs_{after}.json";
+        if (token.Length <= maxLength)
+            return token;
+        string trimmed = token[..maxLength].TrimEnd('.');
+        return string.IsNullOrWhiteSpace(trimmed) ? "host" : trimmed;
     }
 }

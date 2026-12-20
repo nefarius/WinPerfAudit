@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     private string _afterLabel = "";
     private string? _beforePath;
     private string? _afterPath;
+    private string? _currentPath;
     private CancellationTokenSource? _auditCts;
     private bool _auditRunning;
     private bool _startupAuditStarted;
@@ -122,6 +123,7 @@ public partial class MainWindow : Window
                 _auditCts.Token), _auditCts.Token);
 
             ApplySnapshot(snapshot, imported: false);
+            _currentPath = null;
         }
         catch (OperationCanceledException)
         {
@@ -157,6 +159,7 @@ public partial class MainWindow : Window
         {
             var snapshot = LoadEvaluatedSnapshot(dialog.FileName, imported: true);
             ApplySnapshot(snapshot, imported: true);
+            _currentPath = dialog.FileName;
         }
         catch (Exception ex)
         {
@@ -169,7 +172,8 @@ public partial class MainWindow : Window
         if (_current is null)
             return;
         string path = Path.Combine(Path.GetTempPath(), AuditFileNaming.DefaultHtmlFileName(_current.System.MachineName, _current.CapturedUtc, Environment.ProcessId));
-        AuditFileIo.WriteAllTextAtomic(path, HtmlReportGenerator.GenerateAuditHtml(_current));
+        if (!TryWriteExport(path, HtmlReportGenerator.GenerateAuditHtml(_current), "Could not write HTML report"))
+            return;
         OpenPath(path);
     }
 
@@ -184,7 +188,7 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) != true)
             return;
-        AuditFileIo.WriteAllTextAtomic(dialog.FileName, HtmlReportGenerator.GenerateAuditHtml(_current));
+        TryWriteExport(dialog.FileName, HtmlReportGenerator.GenerateAuditHtml(_current), "Could not save HTML report");
     }
 
     private void SaveJson_OnClick(object sender, RoutedEventArgs e)
@@ -198,7 +202,7 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) != true)
             return;
-        AuditFileIo.WriteAllTextAtomic(dialog.FileName, JsonSerializer.Serialize(_current, AuditJsonContext.Default.AuditSnapshot));
+        TryWriteExport(dialog.FileName, JsonSerializer.Serialize(_current, AuditJsonContext.Default.AuditSnapshot), "Could not save snapshot");
     }
 
     private void ChooseBefore_OnClick(object sender, RoutedEventArgs e) =>
@@ -266,7 +270,8 @@ public partial class MainWindow : Window
         if (_diff is null)
             return;
         string path = Path.Combine(Path.GetTempPath(), AuditFileNaming.DefaultDiffHtmlFileName(_beforeLabel, _afterLabel));
-        AuditFileIo.WriteAllTextAtomic(path, HtmlReportGenerator.GenerateDiffHtml(_diff));
+        if (!TryWriteExport(path, HtmlReportGenerator.GenerateDiffHtml(_diff), "Could not write HTML diff report"))
+            return;
         OpenPath(path);
     }
 
@@ -286,7 +291,7 @@ public partial class MainWindow : Window
             MessageBox.Show(this, "Diff HTML output path must not replace an input snapshot.", "WinPerfAudit", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        AuditFileIo.WriteAllTextAtomic(dialog.FileName, HtmlReportGenerator.GenerateDiffHtml(_diff));
+        TryWriteExport(dialog.FileName, HtmlReportGenerator.GenerateDiffHtml(_diff), "Could not save HTML diff");
     }
 
     private void SaveDiffJson_OnClick(object sender, RoutedEventArgs e)
@@ -305,7 +310,7 @@ public partial class MainWindow : Window
             MessageBox.Show(this, "Diff JSON output path must not replace an input snapshot.", "WinPerfAudit", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        AuditFileIo.WriteAllTextAtomic(dialog.FileName, JsonSerializer.Serialize(_diff, AuditJsonContext.Default.SnapshotDiff));
+        TryWriteExport(dialog.FileName, JsonSerializer.Serialize(_diff, AuditJsonContext.Default.SnapshotDiff), "Could not save JSON diff");
     }
 
     private async void CopyCommand_OnClick(object sender, RoutedEventArgs e)
@@ -405,6 +410,7 @@ public partial class MainWindow : Window
             }
 
             CompareButton.IsEnabled = _before is not null && _after is not null;
+            InvalidateDiff();
         }
         catch (Exception ex)
         {
@@ -424,19 +430,20 @@ public partial class MainWindow : Window
         if (isBefore)
         {
             _before = _current;
-            _beforePath = null;
+            _beforePath = _currentPath;
             _beforeLabel = label;
             BeforeLabel.Text = $"Before: {_beforeLabel}";
         }
         else
         {
             _after = _current;
-            _afterPath = null;
+            _afterPath = _currentPath;
             _afterLabel = label;
             AfterLabel.Text = $"After: {_afterLabel}";
         }
 
         CompareButton.IsEnabled = _before is not null && _after is not null;
+        InvalidateDiff();
     }
 
     private static AuditSnapshot LoadEvaluatedSnapshot(string path, bool imported)
@@ -458,8 +465,41 @@ public partial class MainWindow : Window
     }
 
     private bool IsDiffInputPath(string path) =>
-        (!string.IsNullOrWhiteSpace(_beforePath) && AuditFileIo.SamePath(path, _beforePath))
-        || (!string.IsNullOrWhiteSpace(_afterPath) && AuditFileIo.SamePath(path, _afterPath));
+        IsKnownInputPath(path, _beforePath)
+        || IsKnownInputPath(path, _afterPath)
+        || IsKnownInputPath(path, _currentPath);
+
+    private static bool IsKnownInputPath(string path, string? inputPath) =>
+        !string.IsNullOrWhiteSpace(inputPath) && AuditFileIo.SamePath(path, inputPath);
+
+    private void InvalidateDiff()
+    {
+        _diff = null;
+        OpenDiffHtmlButton.IsEnabled = false;
+        SaveDiffHtmlButton.IsEnabled = false;
+        SaveDiffJsonButton.IsEnabled = false;
+        DiffHeadline.Text = "Load a before and after snapshot to compare.";
+        DiffScoreLabel.Text = "";
+        _diffWarnings.Clear();
+        DiffWarningsBanner.Visibility = Visibility.Collapsed;
+        _diffMetrics.Clear();
+        _diffEtw.Clear();
+        _diffFindings.Clear();
+    }
+
+    private bool TryWriteExport(string path, string contents, string failureTitle)
+    {
+        try
+        {
+            AuditFileIo.WriteAllTextAtomic(path, contents);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, failureTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
 
     private void SetAuditUiRunning(bool running)
     {

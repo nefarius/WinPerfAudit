@@ -86,6 +86,15 @@ public sealed class AuditPresentationTests
         string longJson = AuditFileNaming.DefaultJsonFileName(longHost, captured, 4242);
         Assert.True(limited.Length < longHost.Length);
         Assert.True(longJson.Length <= 255 - (1 + 32 + 4));
+
+        string longBefore = new string('b', 200) + ".json";
+        string longAfter = new string('c', 200) + ".json";
+        string diffHtml = AuditFileNaming.DefaultDiffHtmlFileName(longBefore, longAfter);
+        string diffJson = AuditFileNaming.DefaultDiffJsonFileName(longBefore, longAfter);
+        Assert.True(diffHtml.Length <= 255 - (1 + 32 + 4));
+        Assert.True(diffJson.Length <= 255 - (1 + 32 + 4));
+        Assert.StartsWith("winperf-audit-diff_", diffHtml);
+        Assert.Contains("_vs_", diffHtml);
     }
 
     [Fact]
