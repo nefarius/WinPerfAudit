@@ -63,13 +63,22 @@ internal static class WindowTitleBarTheme
         }
     }
 
+    private static bool IsHighContrastActive()
+    {
+        try
+        {
+            return SystemParameters.HighContrast;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static bool ShouldUseDarkTitleBar()
     {
         try
         {
-            if (SystemParameters.HighContrast)
-                return false;
-
             object? value = Registry.GetValue(PersonalizeKey, AppsUseLightThemeValue, 1);
             return value is int light && light == 0;
         }
@@ -142,6 +151,8 @@ internal static class WindowTitleBarTheme
     {
         private HwndSource? _source;
         private HwndSourceHook? _hook;
+        private IntPtr _hookedHwnd;
+        private IntPtr _appliedHwnd;
         private bool? _appliedDarkMode;
         private bool _themeApiUnavailable;
 
@@ -154,16 +165,7 @@ internal static class WindowTitleBarTheme
                     return;
 
                 Apply(hwnd, forceRedraw: false);
-
-                if (_hook is not null)
-                    return;
-
-                _source = HwndSource.FromHwnd(hwnd);
-                if (_source is null)
-                    return;
-
-                _hook = WndProc;
-                _source.AddHook(_hook);
+                EnsureHook(hwnd);
             }
             catch (Exception)
             {
@@ -177,18 +179,11 @@ internal static class WindowTitleBarTheme
             {
                 window.SourceInitialized -= OnSourceInitialized;
                 window.Closed -= OnClosed;
-
-                if (_source is not null && _hook is not null)
-                    _source.RemoveHook(_hook);
+                RemoveHook();
             }
             catch (Exception)
             {
                 // Ignore cleanup failures while the window is closing.
-            }
-            finally
-            {
-                _source = null;
-                _hook = null;
             }
         }
 
@@ -207,13 +202,56 @@ internal static class WindowTitleBarTheme
             return IntPtr.Zero;
         }
 
+        private void EnsureHook(IntPtr hwnd)
+        {
+            if (_hook is not null && _hookedHwnd == hwnd && _source is not null)
+                return;
+
+            RemoveHook();
+
+            _source = HwndSource.FromHwnd(hwnd);
+            if (_source is null)
+                return;
+
+            _hook = WndProc;
+            _source.AddHook(_hook);
+            _hookedHwnd = hwnd;
+        }
+
+        private void RemoveHook()
+        {
+            try
+            {
+                if (_source is not null && _hook is not null)
+                    _source.RemoveHook(_hook);
+            }
+            catch (Exception)
+            {
+                // The previous source may already be disposed after HWND recreation.
+            }
+            finally
+            {
+                _source = null;
+                _hook = null;
+                _hookedHwnd = IntPtr.Zero;
+            }
+        }
+
         private void Apply(IntPtr hwnd, bool forceRedraw)
         {
             if (_themeApiUnavailable)
                 return;
 
+            if (IsHighContrastActive())
+            {
+                // Leave the high-contrast frame alone and reapply after it ends.
+                _appliedDarkMode = null;
+                _appliedHwnd = IntPtr.Zero;
+                return;
+            }
+
             bool useDarkMode = ShouldUseDarkTitleBar();
-            if (_appliedDarkMode == useDarkMode)
+            if (_appliedHwnd == hwnd && _appliedDarkMode == useDarkMode)
                 return;
 
             if (!TryApplyDarkMode(hwnd, useDarkMode))
@@ -225,6 +263,7 @@ internal static class WindowTitleBarTheme
             }
 
             _appliedDarkMode = useDarkMode;
+            _appliedHwnd = hwnd;
 
             if (!forceRedraw)
                 return;
