@@ -135,6 +135,22 @@ jobs:
           dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/gui-${{ matrix.rid }}
           Copy-Item "artifacts/gui-${{ matrix.rid }}/WinPerfAudit-GUI.exe" "artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe"
 
+      - name: Publish framework-dependent GUI (${{ matrix.rid }})
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = "artifacts/gui-fdd-${{ matrix.rid }}"
+          dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r ${{ matrix.rid }} --self-contained false -p:PublishSingleFile=true -o $outDir
+          $unexpected = @(Get-ChildItem -LiteralPath $outDir -Recurse -File | Where-Object { $_.Extension -notin '.exe', '.pdb' })
+          $dirs = @(Get-ChildItem -LiteralPath $outDir -Directory)
+          if ($unexpected.Count -gt 0 -or $dirs.Count -gt 0) {
+            throw "Framework-dependent GUI publish was not single-file. Extra files: $((@($unexpected.Name) + @($dirs.Name)) -join ', ')"
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $outDir 'WinPerfAudit-GUI.exe'))) {
+            throw "WinPerfAudit-GUI.exe missing from $outDir"
+          }
+          Copy-Item (Join-Path $outDir 'WinPerfAudit-GUI.exe') "artifacts/WinPerfAudit-GUI-framework-dependent-${{ matrix.rid }}.exe"
+
       - name: Publish framework-dependent .NET Tool for SignRelay dry-run
         if: matrix.rid == 'win-x64'
         run: dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release
@@ -151,6 +167,7 @@ jobs:
           files: |
             artifacts/winperf-audit-win-x64.exe
             artifacts/WinPerfAudit-GUI-win-x64.exe
+            artifacts/WinPerfAudit-GUI-framework-dependent-win-x64.exe
             src/WinPerfAudit/bin/Release/net10.0/publish/winperf-audit.dll
             src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Core.dll
             src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Windows.dll
@@ -161,3 +178,4 @@ jobs:
           path: |
             artifacts/winperf-audit-${{ matrix.rid }}.exe
             artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe
+            artifacts/WinPerfAudit-GUI-framework-dependent-${{ matrix.rid }}.exe
