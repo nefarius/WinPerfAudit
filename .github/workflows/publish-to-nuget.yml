@@ -13,10 +13,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test-and-pack:
+  test:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      use_explicit_version: ${{ steps.ver.outputs.use_explicit_version }}
       is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,87 +82,8 @@ jobs:
             exit 1
           fi
 
-      - name: Modify README.md for NuGet
-        run: |
-          sed -i 's/# <img[^>]*>/# /' README.md
-
-      - name: Pack .NET Tool
-        env:
-          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
-        run: |
-          version_args=(-p:MinVerVersionOverride="$PACKAGE_VERSION")
-          if [[ "$USE_EXPLICIT_VERSION" == "true" ]]; then
-            version_args=(-p:MinVerSkip=true -p:Version="$PACKAGE_VERSION" -p:PackageVersion="$PACKAGE_VERSION")
-          fi
-          dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release "${version_args[@]}" -o artifacts/nupkg
-
-      - name: Verify package version matches the tag
-        env:
-          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-        shell: bash
-        run: |
-          shopt -s nullglob
-          packages=()
-          for package in artifacts/nupkg/*.nupkg; do
-            [[ "$package" == *.snupkg ]] && continue
-            packages+=("$package")
-          done
-          if (( ${#packages[@]} != 1 )); then
-            echo "Expected exactly one package, found ${#packages[@]}"
-            printf '%s\n' "${packages[@]}"
-            exit 1
-          fi
-          package_file_version="${PACKAGE_VERSION}"
-          if [[ "${PACKAGE_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.0$ ]]; then
-            package_file_version="${PACKAGE_VERSION%.0}"
-          fi
-          expected="artifacts/nupkg/Nefarius.Utilities.WinPerfAudit.${package_file_version}.nupkg"
-          if [[ "${packages[0]}" != "${expected}" ]]; then
-            echo "Expected ${expected} but found ${packages[0]}"
-            exit 1
-          fi
-
-      - name: Verify package contents
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          nupkgs=()
-          for package in artifacts/nupkg/*.nupkg; do
-            [[ "$package" == *.snupkg ]] && continue
-            nupkgs+=("$package")
-          done
-          snupkgs=(artifacts/nupkg/*.snupkg)
-          if (( ${#nupkgs[@]} != 1 )); then
-            echo "Expected exactly one nupkg, found ${#nupkgs[@]}"
-            exit 1
-          fi
-          if (( ${#snupkgs[@]} != 1 )); then
-            echo "Expected exactly one snupkg, found ${#snupkgs[@]}"
-            exit 1
-          fi
-          tmp=$(mktemp -d)
-          unzip -q "${nupkgs[0]}" -d "$tmp"
-          test -f "$tmp/README.md" || { echo "README.md missing from nupkg"; exit 1; }
-          test -f "$tmp/LICENSE" || { echo "LICENSE missing from nupkg"; exit 1; }
-          test -f "$tmp/NSS-128x128.png" || { echo "NSS-128x128.png missing from nupkg"; exit 1; }
-          grep -q '<readme>README.md</readme>' "$tmp"/*.nuspec || { echo "nuspec missing readme"; exit 1; }
-          grep -q '<icon>NSS-128x128.png</icon>' "$tmp"/*.nuspec || { echo "nuspec missing icon"; exit 1; }
-          if grep -q '<img' "$tmp/README.md"; then
-            echo "Packed README still contains an img tag"
-            exit 1
-          fi
-          rm -rf "$tmp"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: winperf-audit-nupkg
-          path: |
-            artifacts/nupkg/*.nupkg
-            artifacts/nupkg/*.snupkg
-
   publish-windows:
+    needs: test
     runs-on: windows-latest
     strategy:
       matrix:
@@ -177,27 +99,11 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Validate version tag
-        id: ver
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_REF_NAME -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$') {
-            Write-Error "Tag '$($env:GITHUB_REF_NAME)' is not a valid version tag."
-            exit 1
-          }
-          $version = $env:GITHUB_REF_NAME.Substring(1)
-          "version=$version" >> $env:GITHUB_OUTPUT
-          if ($version -match '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$') {
-            "use_explicit_version=true" >> $env:GITHUB_OUTPUT
-          } else {
-            "use_explicit_version=false" >> $env:GITHUB_OUTPUT
-          }
-
       - name: Publish NativeAOT (${{ matrix.rid }})
         shell: pwsh
         env:
-          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+          PACKAGE_VERSION: ${{ needs.test.outputs.version }}
+          USE_EXPLICIT_VERSION: ${{ needs.test.outputs.use_explicit_version }}
         run: |
           $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
           if ($env:USE_EXPLICIT_VERSION -eq 'true') {
@@ -213,8 +119,8 @@ jobs:
       - name: Publish self-contained GUI (${{ matrix.rid }})
         shell: pwsh
         env:
-          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+          PACKAGE_VERSION: ${{ needs.test.outputs.version }}
+          USE_EXPLICIT_VERSION: ${{ needs.test.outputs.use_explicit_version }}
         run: |
           $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
           if ($env:USE_EXPLICIT_VERSION -eq 'true') {
@@ -229,13 +135,243 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: winperf-audit-${{ matrix.rid }}
+          name: winperf-audit-unsigned-${{ matrix.rid }}
+          if-no-files-found: error
+          retention-days: 1
           path: |
             artifacts/winperf-audit-${{ matrix.rid }}.exe
             artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe
 
+  sign-and-pack:
+    needs: [ test, publish-windows ]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGN_RELAY_SERVER: ${{ vars.SIGN_RELAY_SERVER || 'https://signrelay.api.nefarius.systems/' }}
+      SIGN_RELAY_CI_TOKEN: ${{ secrets.SIGN_RELAY_CI_TOKEN }}
+      PACKAGE_VERSION: ${{ needs.test.outputs.version }}
+      USE_EXPLICIT_VERSION: ${{ needs.test.outputs.use_explicit_version }}
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        run: |
+          if (-not $env:SIGN_RELAY_SERVER) { throw 'SIGN_RELAY_SERVER is empty.' }
+          if (-not $env:SIGN_RELAY_CI_TOKEN) { throw 'Repository secret SIGN_RELAY_CI_TOKEN is not set.' }
+          Write-Output "SignRelay server: $env:SIGN_RELAY_SERVER"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Download unsigned win-x64 binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winperf-audit-unsigned-win-x64
+          path: artifacts/unsigned
+
+      - name: Download unsigned win-arm64 binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: winperf-audit-unsigned-win-arm64
+          path: artifacts/unsigned
+
+      - name: Publish framework-dependent .NET Tool
+        shell: pwsh
+        run: |
+          $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
+          if ($env:USE_EXPLICIT_VERSION -eq 'true') {
+            $versionArgs = @(
+              '-p:MinVerSkip=true'
+              "-p:Version=$env:PACKAGE_VERSION"
+              "-p:PackageVersion=$env:PACKAGE_VERSION"
+            )
+          }
+          dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release @versionArgs
+
+      - name: Assert binaries are unsigned
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            'artifacts\unsigned\winperf-audit-win-x64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-x64.exe'
+            'artifacts\unsigned\winperf-audit-win-arm64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-arm64.exe'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\winperf-audit.dll'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\WinPerfAudit.Core.dll'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\WinPerfAudit.Windows.dll'
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "File not found: $file" }
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'NotSigned') {
+              throw "Expected unsigned $file but Get-AuthenticodeSignature returned $($sig.Status)."
+            }
+            Write-Output "Unsigned as required: $file"
+          }
+
+      - name: Sign produced binaries
+        uses: nefarius/SignRelay@31a8d34f0d7da6e44e9c4a794b0f51e0f5f2e8fd # v1.4.0
+        with:
+          server: ${{ env.SIGN_RELAY_SERVER }}
+          token: ${{ env.SIGN_RELAY_CI_TOKEN }}
+          tool-version: '1.4.0'
+          in-place: true
+          files: |
+            artifacts/unsigned/winperf-audit-win-x64.exe
+            artifacts/unsigned/WinPerfAudit-GUI-win-x64.exe
+            artifacts/unsigned/winperf-audit-win-arm64.exe
+            artifacts/unsigned/WinPerfAudit-GUI-win-arm64.exe
+            src/WinPerfAudit/bin/Release/net10.0/publish/winperf-audit.dll
+            src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Core.dll
+            src/WinPerfAudit/bin/Release/net10.0/publish/WinPerfAudit.Windows.dll
+
+      - name: Verify signed binaries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(
+            'artifacts\unsigned\winperf-audit-win-x64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-x64.exe'
+            'artifacts\unsigned\winperf-audit-win-arm64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-arm64.exe'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\winperf-audit.dll'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\WinPerfAudit.Core.dll'
+            'src\WinPerfAudit\bin\Release\net10.0\publish\WinPerfAudit.Windows.dll'
+          )
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
+              throw "File is not validly signed: $file (Status=$($sig.Status))."
+            }
+            Write-Output "Signed: $file (Subject=$($sig.SignerCertificate.Subject))"
+          }
+
+      - name: Modify README.md for NuGet
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $PWD 'README.md'
+          $readme = [System.IO.File]::ReadAllText($path)
+          $updated = [regex]::Replace($readme, '# <img[^>]*>', '# ')
+          [System.IO.File]::WriteAllText($path, $updated, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Pack signed .NET Tool
+        shell: pwsh
+        run: |
+          $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
+          if ($env:USE_EXPLICIT_VERSION -eq 'true') {
+            $versionArgs = @(
+              '-p:MinVerSkip=true'
+              "-p:Version=$env:PACKAGE_VERSION"
+              "-p:PackageVersion=$env:PACKAGE_VERSION"
+            )
+          }
+          dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release --no-build -p:IsPublishable=false @versionArgs -o artifacts/nupkg
+
+      - name: Verify package version matches the tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packages = @(Get-ChildItem -Path artifacts/nupkg -Filter *.nupkg -File | Where-Object { $_.Name -notlike '*.snupkg' })
+          if ($packages.Count -ne 1) {
+            throw "Expected exactly one package, found $($packages.Count): $($packages.Name -join ', ')"
+          }
+          $packageFileVersion = $env:PACKAGE_VERSION
+          if ($packageFileVersion -match '^[0-9]+\.[0-9]+\.[0-9]+\.0$') {
+            $packageFileVersion = $packageFileVersion.Substring(0, $packageFileVersion.Length - 2)
+          }
+          $expected = "Nefarius.Utilities.WinPerfAudit.$packageFileVersion.nupkg"
+          if ($packages[0].Name -ne $expected) {
+            throw "Expected $expected but found $($packages[0].Name)"
+          }
+
+      - name: Verify package contents and embedded signatures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nupkgs = @(Get-ChildItem -Path artifacts/nupkg -Filter *.nupkg -File | Where-Object { $_.Name -notlike '*.snupkg' })
+          $snupkgs = @(Get-ChildItem -Path artifacts/nupkg -Filter *.snupkg -File)
+          if ($nupkgs.Count -ne 1) { throw "Expected exactly one nupkg, found $($nupkgs.Count)" }
+          if ($snupkgs.Count -ne 1) { throw "Expected exactly one snupkg, found $($snupkgs.Count)" }
+
+          $tmp = Join-Path $env:RUNNER_TEMP 'nupkg-verify'
+          if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($nupkgs[0].FullName, $tmp)
+
+          foreach ($required in @('README.md', 'LICENSE', 'NSS-128x128.png')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $tmp $required))) {
+              throw "$required missing from nupkg"
+            }
+          }
+          $nuspec = Get-ChildItem -Path $tmp -Filter *.nuspec -File | Select-Object -First 1
+          if (-not $nuspec) { throw 'nuspec missing from nupkg' }
+          $nuspecText = Get-Content -LiteralPath $nuspec.FullName -Raw
+          if ($nuspecText -notmatch '<readme>README.md</readme>') { throw 'nuspec missing readme' }
+          if ($nuspecText -notmatch '<icon>NSS-128x128.png</icon>') { throw 'nuspec missing icon' }
+          $packedReadme = Get-Content -LiteralPath (Join-Path $tmp 'README.md') -Raw
+          if ($packedReadme -match '<img') { throw 'Packed README still contains an img tag' }
+
+          $toolDlls = @(
+            'tools\net10.0\any\winperf-audit.dll'
+            'tools\net10.0\any\WinPerfAudit.Core.dll'
+            'tools\net10.0\any\WinPerfAudit.Windows.dll'
+          )
+          foreach ($relative in $toolDlls) {
+            $file = Join-Path $tmp $relative
+            if (-not (Test-Path -LiteralPath $file)) { throw "File not found in nupkg: $relative" }
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
+              throw "Packaged file is not validly signed: $relative (Status=$($sig.Status))."
+            }
+            Write-Output "Signed in package: $relative (Subject=$($sig.SignerCertificate.Subject))"
+          }
+
+      - name: Stage signed release assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path artifacts/release | Out-Null
+          $files = @(
+            'artifacts\unsigned\winperf-audit-win-x64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-x64.exe'
+            'artifacts\unsigned\winperf-audit-win-arm64.exe'
+            'artifacts\unsigned\WinPerfAudit-GUI-win-arm64.exe'
+          )
+          foreach ($file in $files) {
+            Copy-Item -LiteralPath $file -Destination artifacts/release
+          }
+          Get-ChildItem -Path artifacts/nupkg -File |
+            Where-Object { $_.Extension -in '.nupkg', '.snupkg' } |
+            Copy-Item -Destination artifacts/release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winperf-audit-signed-nupkg
+          if-no-files-found: error
+          path: |
+            artifacts/nupkg/*.nupkg
+            artifacts/nupkg/*.snupkg
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winperf-audit-signed-release
+          if-no-files-found: error
+          path: artifacts/release/*
+
   publish-nuget:
-    needs: [ test-and-pack, publish-windows ]
+    needs: [ test, sign-and-pack ]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -248,7 +384,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: winperf-audit-nupkg
+          name: winperf-audit-signed-nupkg
           path: artifacts/nupkg
 
       - name: NuGet login (OIDC -> temp API key)
@@ -280,7 +416,7 @@ jobs:
           done
 
   github-release:
-    needs: [ test-and-pack, publish-windows ]
+    needs: [ test, sign-and-pack ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -288,8 +424,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: winperf-audit-signed-release
           path: release-assets
-          merge-multiple: true
 
       - name: Generate SHA256SUMS
         working-directory: release-assets
@@ -299,7 +435,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          IS_PRERELEASE: ${{ needs.test-and-pack.outputs.is_prerelease }}
+          IS_PRERELEASE: ${{ needs.test.outputs.is_prerelease }}
         run: |
           release_args=(
             --title "WinPerfAudit ${GITHUB_REF_NAME}"
