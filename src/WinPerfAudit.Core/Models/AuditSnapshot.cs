@@ -251,12 +251,41 @@ public sealed record EfficiencyClassBoostResult
 
 public sealed record AuditFinding
 {
+    private readonly IReadOnlyList<string> _evidence = [];
+    private readonly IReadOnlyList<string> _remediationSteps = [];
+    private readonly IReadOnlyList<string> _remediationCommands = [];
+    private readonly IReadOnlyList<string> _relatedRootCauseIds = [];
+
     public string Id { get; init; } = "";
     public Severity Severity { get; init; }
     public string Category { get; init; } = "";
     public string Title { get; init; } = "";
     public string Summary { get; init; } = "";
-    public IReadOnlyList<string> Evidence { get; init; } = [];
-    public IReadOnlyList<string> RemediationCommands { get; init; } = [];
+    public IReadOnlyList<string> Evidence
+    {
+        get => _evidence;
+        init => _evidence = value ?? [];
+    }
+    /// <summary>Ordered plain-English steps, including Windows GUI paths. Absent on older snapshots.</summary>
+    public IReadOnlyList<string> RemediationSteps
+    {
+        get => _remediationSteps;
+        init => _remediationSteps = value ?? [];
+    }
+    public IReadOnlyList<string> RemediationCommands
+    {
+        get => _remediationCommands;
+        init => _remediationCommands = value ?? [];
+    }
     public bool RequiresReboot { get; init; }
+    /// <summary>True when a listed command or GUI step needs an elevated Administrator session.</summary>
+    public bool RequiresAdmin { get; init; }
+    /// <summary>True when this finding is frequently a side effect of another finding in the same snapshot.</summary>
+    public bool IsLikelySymptom { get; init; }
+    /// <summary>Finding IDs in this snapshot that should be fixed before chasing this symptom.</summary>
+    public IReadOnlyList<string> RelatedRootCauseIds
+    {
+        get => _relatedRootCauseIds;
+        init => _relatedRootCauseIds = value ?? [];
+    }
 }

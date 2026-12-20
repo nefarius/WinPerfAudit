@@ -102,6 +102,12 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("TEST&lt;script&gt;alert(1)&lt;/script&gt;", html);
         Assert.Contains("PlaycastSleepMonitor", html);
         Assert.Contains("PlaycastService", html);
+        Assert.Contains("Start Here", html);
+        Assert.Contains("What to Do", html);
+        Assert.Contains("<h4 class=\"rem-title\">What to Do</h4>", html);
+        Assert.Contains("aria-label=\"Copy ", html);
+        Assert.Contains("<ol class=\"steps\">", html);
+        Assert.Contains("troubleshooting guide", html, StringComparison.OrdinalIgnoreCase);
 
         var diff = SnapshotDiffer.Compare(
             RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot()),
@@ -783,6 +789,84 @@ public sealed class SnapshotDiffAndReportingTests
         Assert.Contains("Low: 1, Info: 1", console, StringComparison.Ordinal);
         Assert.Contains("Findings (3):", console, StringComparison.Ordinal);
         Assert.Contains("... (+3 more in HTML/JSON)", console, StringComparison.Ordinal);
+        Assert.Contains("Next:", console, StringComparison.Ordinal);
+        Assert.Contains("Open the HTML report saved with this run", console, StringComparison.Ordinal);
+
+        using var noHtmlWriter = new StringWriter();
+        ConsoleRenderer.RenderAudit(evaluated, noHtmlWriter, useColor: false, htmlReportAvailable: false);
+        string noHtmlConsole = noHtmlWriter.ToString();
+        Assert.Contains("HTML output was skipped", noHtmlConsole, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open the HTML report saved with this run", noHtmlConsole, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void HtmlAndConsole_ShowRootCauseOrderAdminAndRestartTags()
+    {
+        var snap = RuleEngine.Evaluate(RuleEngineTests.CreateBrokenPreFixSnapshot());
+        var html = HtmlReportGenerator.GenerateAuditHtml(snap);
+
+        Assert.Contains("Start Here — Recommended Fix Order", html);
+        Assert.Contains("Fix First (Root Causes)", html);
+        Assert.Contains("Re-check After Restart (Likely Symptoms)", html);
+        Assert.Contains("Admin Required", html);
+        Assert.Contains("Restart Required", html);
+        Assert.Contains("sysdm.cpl", html);
+        Assert.DoesNotContain("shutdown /r /t 0", html);
+
+        using var writer = new StringWriter();
+        ConsoleRenderer.RenderAudit(snap, writer, useColor: false);
+        string console = writer.ToString();
+        Assert.Contains("Next:", console, StringComparison.Ordinal);
+        Assert.Contains("Cmd:", console, StringComparison.Ordinal);
+        Assert.Contains("[Admin]", console, StringComparison.Ordinal);
+        Assert.Contains("[Restart required]", console, StringComparison.Ordinal);
+        Assert.Contains("Fix first:", console, StringComparison.Ordinal);
+        Assert.DoesNotContain("shutdown /r /t 0", console);
+    }
+
+    [Theory]
+    [InlineData(true, "session", null, null, null, null, "xterm-256color", true)]
+    [InlineData(true, null, "vscode", null, null, null, null, true)]
+    [InlineData(true, null, null, "7600", null, null, "xterm", true)]
+    [InlineData(true, null, null, null, "220401", null, null, true)]
+    [InlineData(true, null, null, null, null, @"C:\Program Files\WezTerm\wezterm.exe", null, true)]
+    [InlineData(true, null, null, null, null, null, "xterm-256color", false)]
+    [InlineData(false, "session", "vscode", "7600", "1", "wezterm", "xterm", false)]
+    [InlineData(true, "session", null, null, null, null, "dumb", false)]
+    public void ConsoleHyperlink_DetectsOsc8CapableTerminals(
+        bool vtEnabled,
+        string? wtSession,
+        string? termProgram,
+        string? vteVersion,
+        string? konsoleVersion,
+        string? wezTermExecutable,
+        string? term,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            ConsoleHyperlink.ShouldUseHyperlinks(
+                vtEnabled, wtSession, termProgram, vteVersion, konsoleVersion, wezTermExecutable, term));
+    }
+
+    [Fact]
+    public void ConsoleHyperlink_FormatsPlainAndOsc8FilePaths()
+    {
+        const string windowsPath = @"C:\Users\Administrator\winperf-audit report#1%.html";
+        Assert.Equal(windowsPath, ConsoleHyperlink.FormatFilePath(windowsPath, useHyperlinks: false));
+
+        string linked = ConsoleHyperlink.FormatFilePath(windowsPath, useHyperlinks: true);
+        Assert.Contains(windowsPath, linked, StringComparison.Ordinal);
+        Assert.StartsWith("\x1b]8;;file:///", linked, StringComparison.Ordinal);
+        Assert.Contains("%20", linked, StringComparison.Ordinal);
+        Assert.Contains("%23", linked, StringComparison.Ordinal);
+        Assert.Contains("%25", linked, StringComparison.Ordinal);
+        Assert.EndsWith("\x1b]8;;\x1b\\", linked, StringComparison.Ordinal);
+
+        string injected = "C:\\temp\\\u001b[2Jreport.html";
+        string sanitized = ConsoleHyperlink.FormatFilePath(injected, useHyperlinks: true);
+        Assert.DoesNotContain("\x1b]8;;", sanitized, StringComparison.Ordinal);
+        Assert.Contains("?[2Jreport.html", sanitized, StringComparison.Ordinal);
     }
 
     [Theory]

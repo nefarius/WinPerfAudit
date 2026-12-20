@@ -35,7 +35,8 @@ public static class RuleEngine
         EvaluateStorageAndPool(snapshot, findings);
         EvaluateSystemHygiene(snapshot, findings);
 
-        var ordered = findings
+        var linked = LinkSymptomsToRootCauses(findings);
+        var ordered = linked
             .OrderByDescending(f => f.Severity)
             .ThenBy(f => f.Id, StringComparer.Ordinal)
             .ToList();
@@ -107,11 +108,16 @@ public static class RuleEngine
                     : "Driver Verifier is enabled. Unless you are actively stress-testing a kernel driver, leaving it enabled adds persistent kernel and memory overhead.")
                 : "Driver Verifier settings are present in the registry for the next boot. Live kernel overhead was not confirmed; re-run elevated after reboot to verify whether these flags are active.",
             Evidence = evidence,
-            RemediationCommands =
+            RemediationSteps =
             [
-                "verifier /reset",
-                "shutdown /r /t 0"
+                "Driver Verifier is a developer stress-test mode. It should not stay enabled for everyday use.",
+                "Open Windows Terminal or Command Prompt as Administrator.",
+                "Run the command below to turn Driver Verifier off.",
+                "Save your work, then use Start -> Power -> Restart. Do not use Shut Down: Windows Fast Startup can skip a full kernel reset.",
+                "After Restart, wait about two minutes with the desktop idle, then run winperf-audit again."
             ],
+            RemediationCommands = ["verifier /reset"],
+            RequiresAdmin = true,
             RequiresReboot = true
         });
     }
@@ -139,11 +145,21 @@ public static class RuleEngine
                     "Configured PagingFiles = []",
                     $"Current commit: {mem.CommitUsedMiB / 1024.0:F2} / {mem.CommitLimitMiB / 1024.0:F2} GiB ({mem.CommitPercent:F1}%)"
                 ],
+                RemediationSteps =
+                [
+                    "Windows still needs a pagefile even when the PC has plenty of RAM. The pagefile raises the commit limit so apps can reserve memory without crashing.",
+                    "Press Win+R, type sysdm.cpl, and press Enter.",
+                    "Open the Advanced tab, then under Performance click Settings.",
+                    "Open the Advanced tab, then under Virtual memory click Change.",
+                    "Check Automatically manage paging file size for all drives, click OK, and close the dialogs.",
+                    "Save your work, then use Start -> Power -> Restart. Do not use Shut Down: Windows Fast Startup can skip a full kernel reset.",
+                    "The optional PowerShell command below turns the same system-managed pagefile setting back on. Run it in an Administrator terminal, then Restart."
+                ],
                 RemediationCommands =
                 [
-                    PowerShellEncodedCommand("$cs = Get-CimInstance Win32_ComputerSystem; Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true }"),
-                    "shutdown /r /t 0"
+                    PowerShellEncodedCommand("$cs = Get-CimInstance Win32_ComputerSystem; Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true }")
                 ],
+                RequiresAdmin = true,
                 RequiresReboot = true
             });
         }
@@ -167,9 +183,13 @@ public static class RuleEngine
                     $"Available physical RAM: {mem.AvailablePhysicalMiB / 1024.0:F2} GiB / {mem.TotalPhysicalMiB / 1024.0:F2} GiB",
                     $"Memory Compression Working Set: {mem.MemoryCompressionWorkingSetMiB:F0} MiB"
                 ],
-                RemediationCommands =
+                RemediationSteps =
                 [
-                    "Inspect Top Memory Consumers in the report and verify AutomaticManagedPagefile is enabled."
+                    "If MEM-001 is also listed, restore the pagefile first, Restart, and run the audit again.",
+                    "Open the HTML report's Processes tab and look at Top Processes by Private Memory.",
+                    "Open Task Manager, then Startup apps, and disable launch-at-startup for heavy apps you do not need immediately.",
+                    "Close unused browsers, games, and creative apps, then wait a minute and re-run the audit.",
+                    "If idle memory stays high after closing extras, this PC may simply need more RAM for the workload you run."
                 ]
             });
         }
@@ -191,6 +211,13 @@ public static class RuleEngine
                 Title = $"Recent virtual memory exhaustion events detected ({mem.OomEvent2004Count7Days} OOM warnings)",
                 Summary = "Windows logged low-virtual-memory exhaustion events in the past 7 days, indicating processes hit the commit limit.",
                 Evidence = ev,
+                RemediationSteps =
+                [
+                    "If MEM-001 is also listed, restore the pagefile first. A disabled pagefile is a common cause of these events.",
+                    "The optional command below lists the newest Event ID 2004 warnings. Read which process names Windows blamed for using the most memory.",
+                    "Close or update those apps, disable unneeded Startup apps in Task Manager, and keep the pagefile system-managed.",
+                    "After a Restart, these historical events can remain in the 7-day log even after the underlying problem is fixed. Confirm with a new idle audit and, if needed, wait for the 7-day window to pass."
+                ],
                 RemediationCommands =
                 [
                     "wevtutil qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-Resource-Exhaustion-Detector'] and EventID=2004]]\" /c:5 /rd:true /f:text"
@@ -216,9 +243,12 @@ public static class RuleEngine
                     $"Transition Faults/sec: avg {tf:N0} (p50 {s.PerfCounters.TransitionFaultsPerSec.P50:N0})",
                     $"Hard Page Reads/sec: avg {pr:F1}"
                 ],
-                RemediationCommands =
+                RemediationSteps =
                 [
-                    "Check DV-001 (Driver Verifier) and active ETW/memory-intensive background processes."
+                    "A page-fault storm at idle is usually a side effect, not a separate problem to chase first.",
+                    "If DV-001 is listed, turn Driver Verifier off, Restart, and run the audit again before changing anything else.",
+                    "Close memory-heavy apps and any leftover tracing or overlay tools, then re-check.",
+                    "If the storm remains after root-cause findings are gone, look at busy processes in the HTML report and update chipset, storage, and GPU drivers."
                 ]
             });
         }
@@ -266,26 +296,53 @@ public static class RuleEngine
                 evidence.Add($"Over-subscribed provider: {p.ProviderName} (Level={p.Level}, KeywordsAny=0x{p.MatchAnyKeyword:X16})");
             }
 
-            var remediation = new List<string>();
-            if (IsSafeEtwSessionName(session.Name))
-                remediation.Add($"logman query \"{session.Name}\" -ets");
-            else
-                remediation.Add("Inspect ETW sessions with `logman query -ets` (session name was not interpolated because it contains unsafe characters).");
-
-            if (IsSafeEtwSessionName(session.Name) && KnownCatalog.KnownTelemetrySessions.TryGetValue(session.Name, out var known))
+            bool safeName = IsSafeEtwSessionName(session.Name);
+            KnownCatalog.KnownTelemetrySessions.TryGetValue(session.Name, out var known);
+            if (known is not null)
             {
                 evidence.Add($"Known vendor telemetry owner: {known.Vendor}");
                 evidence.Add($"Related services to inspect (verify ownership before changing start type): {string.Join(", ", known.RelatedServices)}");
+            }
+
+            var steps = new List<string>
+            {
+                "ETW sessions are background diagnostic recorders. A noisy recorder can keep the CPU and disk busy even when the desktop looks idle."
+            };
+            var remediation = new List<string>();
+
+            if (safeName)
+                remediation.Add($"logman query \"{session.Name}\" -ets");
+            else
+            {
+                remediation.Add("logman query -ets");
+                steps.Add("This session name contains characters that are unsafe to paste into a command, so the query below lists every recorder instead of naming this one.");
+            }
+
+            if (builtIn)
+            {
+                steps.Add("This is a built-in Windows recorder. Do not stop it and do not disable Windows services you do not recognize.");
+                steps.Add("Close any leftover profiling, overlay, or debugging tools, Restart, and run the audit again. If the finding remains, keep the JSON snapshot for a later support request.");
+            }
+            else if (known is not null)
+            {
+                steps.AddRange(known.UserGuidance);
                 foreach (var svc in known.RelatedServices)
                 {
                     if (IsSafeEtwSessionName(svc))
                         remediation.Add($"sc.exe query \"{svc}\"");
                 }
             }
-            else if (IsSafeEtwSessionName(session.Name))
+            else if (safeName)
             {
-                remediation.Add($"Inspect the owning service/app for '{session.Name}' and narrow provider keywords/level (avoid Win32k/Dwm-Core Level 5 + 0xFFFFFFFFFFFFFFFF).");
-                remediation.Add($"# Temporary stop until reboot: logman stop \"{session.Name}\" -ets");
+                steps.Add($"Identify the app that owns '{session.Name}'. Search the session name on the web, or match it to a recently installed overlay, RGB, capture, or vendor utility.");
+                steps.Add("Update or uninstall that app if you do not need it. Do not disable Windows services you do not recognize.");
+                steps.Add("The optional stop command is temporary and lasts only until the next Restart. Prefer fixing or removing the owning app.");
+                remediation.Add($"logman stop \"{session.Name}\" -ets");
+            }
+            else
+            {
+                steps.Add("Identify the owning app from the session list, then update or uninstall that app if you do not need it.");
+                steps.Add("Do not disable Windows services you do not recognize.");
             }
 
             findings.Add(new AuditFinding
@@ -300,7 +357,9 @@ public static class RuleEngine
                     ? $"ETW session '{session.Name}' enables high-volume kernel provider(s) ({string.Join(", ", badProviders.Select(p => p.ProviderName))}) with verbose level or wildcard keywords, forcing continuous kernel event serialization even at idle."
                     : $"ETW session '{session.Name}' is streaming {session.LiveRateKBPerSec:F1} KB/s of trace buffers while the machine is idle ({session.TotalWrittenMB:N0} MB total).",
                 Evidence = evidence,
-                RemediationCommands = remediation
+                RemediationSteps = steps,
+                RemediationCommands = remediation,
+                RequiresAdmin = true
             });
         }
 
@@ -342,7 +401,15 @@ public static class RuleEngine
                 Title = title,
                 Summary = summary,
                 Evidence = evidence,
-                RemediationCommands = ["logman query -ets"]
+                RemediationSteps =
+                [
+                    "A high recorder count is often leftover vendor or overlay software, not a Windows failure.",
+                    "Fix any ETW-SES findings first. Those name the noisy recorders.",
+                    "The optional command below lists active recorders. Do not stop built-in Windows sessions, and do not disable services you do not recognize.",
+                    "Uninstall unused capture, overlay, RGB, or telemetry apps, Restart, and run the audit again."
+                ],
+                RemediationCommands = ["logman query -ets"],
+                RequiresAdmin = true
             });
         }
     }
@@ -416,9 +483,12 @@ public static class RuleEngine
                     $"% Privileged (Kernel) Time: avg {priv:F2}% (max {s.PerfCounters.PrivilegedTimePercent.Max:F2}%)",
                     $"% DPC Time: avg {dpc:F3}%, % Interrupt Time: avg {isr:F3}%"
                 ],
-                RemediationCommands =
+                RemediationSteps =
                 [
-                    "Check DV-001, ETW findings, and Top Live CPU / IO-Other processes below."
+                    "Confirm the PC was truly idle during the scan: no game, stream, Windows Update, file copy, or antivirus scan.",
+                    "If DV-001 or any ETW-SES finding is listed, fix those first, Restart, and run the audit again.",
+                    "Check the HTML report for busy processes and close or update the owning apps.",
+                    "If kernel, DPC, or interrupt time stays high with no noisy app, update GPU, network, audio, and chipset drivers from the PC or motherboard maker."
                 ]
             });
         }
@@ -437,6 +507,13 @@ public static class RuleEngine
                 [
                     $"Context Switches/sec: avg {ctx:N0} (p50 {s.PerfCounters.ContextSwitchesPerSec.P50:N0}, max {s.PerfCounters.ContextSwitchesPerSec.Max:N0})",
                     $"Processor Queue Length: avg {s.PerfCounters.ProcessorQueueLength.Avg:F2}"
+                ],
+                RemediationSteps =
+                [
+                    "Confirm the PC was truly idle during the scan.",
+                    "If DV-001, ETW-SES, or PROC findings are listed, fix those first, Restart, and run the audit again.",
+                    "Close overlay, RGB, capture, and hardware-monitor tools that poll devices many times per second.",
+                    "If the rate stays high after those apps are closed, update chipset and device drivers from the PC or motherboard maker."
                 ]
             });
         }
@@ -466,9 +543,13 @@ public static class RuleEngine
                     $"Live CPU: {proc.LiveCpuPercent:F2}%, Cumulative CPU: {proc.CumulativeCpuSeconds:F1} s, Threads: {proc.Threads}, Handles: {proc.Handles}",
                     $"Private Memory: {proc.PrivateMemoryMiB:F1} MiB"
                 ],
-                RemediationCommands =
+                RemediationSteps =
                 [
-                    $"Inspect IOCTL/ETW polling loops in '{proc.Name}' (e.g., Process Monitor filtered on PID {proc.Pid})."
+                    $"Open Task Manager, go to Details, find '{proc.Name}', right-click it, and choose Open file location to see which program owns it.",
+                    "Common owners are RGB, fan, and peripheral suites such as iCUE, Armoury Crate, L-Connect, and MSI Center, plus overlays and hardware monitors.",
+                    "Update that app, lower its polling or overlay rate, or turn off launch-at-startup in Task Manager -> Startup apps.",
+                    "If you do not use the app, uninstall it from Settings -> Apps -> Installed apps, then Restart.",
+                    "Advanced: Process Monitor filtered on this PID can show the polling loop. That step is optional."
                 ]
             });
         }
@@ -486,6 +567,13 @@ public static class RuleEngine
                 [
                     $"PID {proc.Pid} ({proc.Name}): {proc.LiveCpuPercent:F2}% live CPU, {proc.CumulativeCpuSeconds:F1} s cumulative",
                     $"Private Memory: {proc.PrivateMemoryMiB:F1} MiB, Threads: {proc.Threads}, Handles: {proc.Handles}"
+                ],
+                RemediationSteps =
+                [
+                    "Confirm the PC was truly idle: no game, stream, compile, Windows Update, or antivirus scan.",
+                    $"Open Task Manager, go to Details, find '{proc.Name}', right-click it, and choose Open file location to see which program owns it.",
+                    "Update that app, close it if you do not need it, or turn off launch-at-startup in Task Manager -> Startup apps.",
+                    "If the process belongs to Windows Update, Defender, or Search, wait for that work to finish and run the audit again."
                 ]
             });
         }
@@ -513,11 +601,15 @@ public static class RuleEngine
                     Summary = "One or more CPU efficiency classes failed to boost near nominal/turbo frequency during the active single-core spin test, indicating real thermal, power-limit (PROCHOT/BD PROCHOT), or firmware throttling.",
                     Evidence = throttled.Select(c =>
                         $"{c.Label} (Core {c.TestedCoreIndex}): loaded perf {c.LoadedPerfPercent:F1}% (~{c.EstimatedLoadedMHz:F0} MHz vs {c.NominalMHz:F0} MHz nominal)").ToList(),
-                    RemediationCommands =
+                    RemediationSteps =
                     [
-                        "powercfg /getactivescheme",
-                        "Check OEM power/fan profile, USB-C charger wattage, and thermal paste/airflow."
-                    ]
+                        "Plug the laptop into its original charger. Low-wattage USB-C docks and phone chargers often cannot sustain boost clocks.",
+                        "Open Settings -> System -> Power & battery and leave Battery Saver off. Prefer Balanced or Best performance while plugged in.",
+                        "Open the PC maker's control app and leave Silent, Whisper, or Battery Saver modes if they cap the CPU.",
+                        "Check that vents are clear, fans spin, and the chassis is not unusually hot. A cooling pad can help a thin laptop.",
+                        "Install a BIOS/UEFI update from the PC maker if one is offered, then re-run winperf-audit audit --verify-boost."
+                    ],
+                    RemediationCommands = ["powercfg /getactivescheme"]
                 });
                 return;
             }
@@ -532,7 +624,12 @@ public static class RuleEngine
                     Title = "Low idle % Performance Limit / Event 37 verified as benign CPPC reporting",
                     Summary = "Windows reported low idle % Performance Limit or Kernel-Processor-Power Event 37, but every CPU core class boosted cleanly under pinned load. No real throttling is present.",
                     Evidence = measuredClasses.Select(c =>
-                        $"{c.Label} (Core {c.TestedCoreIndex}): idle limit {c.IdlePerfLimitPercent:F0}% -> loaded {c.LoadedPerfPercent:F1}% (~{c.EstimatedLoadedMHz:F0} MHz)").ToList()
+                        $"{c.Label} (Core {c.TestedCoreIndex}): idle limit {c.IdlePerfLimitPercent:F0}% -> loaded {c.LoadedPerfPercent:F1}% (~{c.EstimatedLoadedMHz:F0} MHz)").ToList(),
+                    RemediationSteps =
+                    [
+                        "No action is required. Hybrid Intel and AMD CPUs often report a low idle performance limit even when boost works under load.",
+                        "If the PC still feels slow, look at the other findings in this report rather than this informational note."
+                    ]
                 });
                 return;
             }
@@ -548,6 +645,12 @@ public static class RuleEngine
                 Title = $"Kernel-Processor-Power Event 37 logged ({boost.KernelProcessorPowerEvent37Count7Days}x in 7d) — unverified",
                 Summary = "Firmware reported processor speed limits. On hybrid Intel/AMD CPUs this can be a benign idle ACPI CPPC artifact. Re-run with --verify-boost to test actual core clocks under load.",
                 Evidence = [$"Kernel-Processor-Power Event ID 37 count (7d): {boost.KernelProcessorPowerEvent37Count7Days}"],
+                RemediationSteps =
+                [
+                    "Event 37 is often harmless on hybrid CPUs. It does not by itself prove the processor is stuck at a low clock.",
+                    "Re-run the audit with --verify-boost. That test briefly loads one core of each CPU class and checks whether boost actually works.",
+                    "Expect a short, visible CPU spike during that check."
+                ],
                 RemediationCommands = ["winperf-audit audit --verify-boost"]
             });
         }
@@ -570,7 +673,16 @@ public static class RuleEngine
                     $"Registered filesystem minifilters: {s.KernelPool.MinifilterCount}",
                     $"Disk Avg Read/Write: {s.PerfCounters.DiskAvgReadMs.Avg:F2} ms / {s.PerfCounters.DiskAvgWriteMs.Avg:F2} ms"
                 ],
-                RemediationCommands = ["fltmc filters"]
+                RemediationSteps =
+                [
+                    "If DV-001 is listed, turn Driver Verifier off, Restart, and run the audit again before changing storage settings.",
+                    "Keep only one real-time antivirus product. Extra security suites stacked together slow every small file open.",
+                    "Leave free space on the Windows SSD. Performance often drops when the drive is nearly full.",
+                    "If Windows or %TEMP% lives on a hard disk, a USB stick, or a synced/encrypted folder, move heavy work to the internal SSD.",
+                    "The optional command below lists filesystem filters. Use it to identify extra antivirus or backup filters; do not unload filters yourself."
+                ],
+                RemediationCommands = ["fltmc filters"],
+                RequiresAdmin = true
             });
         }
     }
@@ -590,9 +702,53 @@ public static class RuleEngine
                 [
                     $"PendingFileRenameOperations entries: {s.System.PendingFileRenameCount}",
                     $"RebootPending flag: {s.System.RebootPending}"
-                ]
+                ],
+                RemediationSteps =
+                [
+                    "Save your work, then use Start -> Power -> Restart.",
+                    "Do not use Shut Down for this. Windows Fast Startup can leave pending file operations and updates unfinished.",
+                    "After Restart, wait about two minutes, then run the audit again if you were checking another finding."
+                ],
+                RequiresReboot = true
             });
         }
+    }
+
+    private static List<AuditFinding> LinkSymptomsToRootCauses(List<AuditFinding> findings)
+    {
+        var ids = findings.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool hasDv = ids.Contains("DV-001");
+        bool hasMem001 = ids.Contains("MEM-001");
+        var etwRootIds = findings
+            .Where(f => f.Id.StartsWith("ETW-SES-", StringComparison.OrdinalIgnoreCase))
+            .Select(f => f.Id)
+            .ToList();
+
+        var linked = new List<AuditFinding>(findings.Count);
+        foreach (var finding in findings)
+        {
+            var roots = new List<string>();
+            if (hasDv && finding.Id is "MEM-004" or "CPU-001" or "CPU-002" or "STOR-001")
+                roots.Add("DV-001");
+            if (hasMem001 && finding.Id is "MEM-002" or "MEM-003")
+                roots.Add("MEM-001");
+            if (etwRootIds.Count > 0 && finding.Id is "CPU-001" or "CPU-002" or "ETW-003")
+                roots.AddRange(etwRootIds);
+
+            if (roots.Count == 0)
+            {
+                linked.Add(finding);
+                continue;
+            }
+
+            linked.Add(finding with
+            {
+                IsLikelySymptom = true,
+                RelatedRootCauseIds = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            });
+        }
+
+        return linked;
     }
 
     private static string SanitizeId(string raw)

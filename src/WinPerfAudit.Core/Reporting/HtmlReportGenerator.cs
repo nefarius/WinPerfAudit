@@ -64,12 +64,17 @@ public static class HtmlReportGenerator
         }
         else
         {
+            AppendStartHereCard(sb, s);
             foreach (var f in s.Findings)
             {
                 var badgeClass = f.Severity.ToString().ToLowerInvariant();
-                sb.AppendLine($"<article class=\"card finding sev-{badgeClass}\">");
+                sb.AppendLine($"<article class=\"card finding sev-{badgeClass}\" id=\"finding-{E(f.Id)}\">");
                 sb.AppendLine($"  <div class=\"finding-head\"><span class=\"badge {badgeClass}\">{E(f.Severity.ToString().ToUpperInvariant())}</span><span class=\"fid\">{E(f.Id)}</span><h3>{E(f.Title)}</h3><span class=\"cat\">{E(f.Category)}</span></div>");
                 sb.AppendLine($"  <p>{E(f.Summary)}</p>");
+                if (f.RelatedRootCauseIds.Count > 0)
+                {
+                    sb.AppendLine($"  <p class=\"root-callout\">This is often a side effect. Fix {E(string.Join(", ", f.RelatedRootCauseIds))} first, Restart if asked, then run the audit again before chasing this finding.</p>");
+                }
                 if (f.Evidence.Count > 0)
                 {
                     sb.AppendLine("  <ul class=\"evidence\">");
@@ -77,12 +82,36 @@ public static class HtmlReportGenerator
                         sb.AppendLine($"    <li>{E(ev)}</li>");
                     sb.AppendLine("  </ul>");
                 }
-                if (f.RemediationCommands.Count > 0)
+                if (f.RemediationSteps.Count > 0 || f.RemediationCommands.Count > 0 || f.RequiresAdmin || f.RequiresReboot)
                 {
-                    sb.AppendLine("  <div class=\"remediation\"><div class=\"rem-title\">Recommended Remediation" + (f.RequiresReboot ? " (Reboot Required)" : "") + "</div>");
-                    foreach (var cmd in f.RemediationCommands)
+                    sb.AppendLine("  <div class=\"remediation\">");
+                    if (f.RemediationSteps.Count > 0)
                     {
-                        sb.AppendLine($"    <div class=\"cmd-row\"><code>{E(cmd)}</code><button class=\"copy\" onclick=\"copyText(this)\">Copy</button></div>");
+                        sb.AppendLine("    <h4 class=\"rem-title\">What to Do</h4>");
+                        sb.AppendLine("    <ol class=\"steps\">");
+                        foreach (var step in f.RemediationSteps)
+                            sb.AppendLine($"      <li>{E(step)}</li>");
+                        sb.AppendLine("    </ol>");
+                    }
+                    if (f.RemediationCommands.Count > 0)
+                    {
+                        sb.Append("    <h4 class=\"rem-title\">Optional Commands");
+                        if (f.RequiresAdmin)
+                            sb.Append(" <span class=\"pill\">Admin Required</span>");
+                        if (f.RequiresReboot)
+                            sb.Append(" <span class=\"pill\">Restart Required</span>");
+                        sb.AppendLine("</h4>");
+                        foreach (var cmd in f.RemediationCommands)
+                            AppendCopyRow(sb, cmd);
+                    }
+                    else if (f.RequiresAdmin || f.RequiresReboot)
+                    {
+                        sb.Append("    <div class=\"pills\">");
+                        if (f.RequiresAdmin)
+                            sb.Append("<span class=\"pill\">Admin Required</span>");
+                        if (f.RequiresReboot)
+                            sb.Append("<span class=\"pill\">Restart Required</span>");
+                        sb.AppendLine("</div>");
                     }
                     sb.AppendLine("  </div>");
                 }
@@ -254,6 +283,44 @@ public static class HtmlReportGenerator
         return sb.ToString();
     }
 
+    private static void AppendStartHereCard(StringBuilder sb, AuditSnapshot s)
+    {
+        var roots = s.Findings.Where(f => !f.IsLikelySymptom && f.Severity >= Severity.Medium).ToList();
+        var symptoms = s.Findings.Where(f => f.IsLikelySymptom).ToList();
+
+        sb.AppendLine("<div class=\"card start-here\">");
+        sb.AppendLine("  <h3>Start Here — Recommended Fix Order</h3>");
+        sb.AppendLine("  <ol class=\"steps\">");
+        if (!s.IsElevated)
+            sb.AppendLine("    <li>Re-run this audit from an Administrator terminal so Driver Verifier and ETW coverage are complete.</li>");
+        sb.AppendLine("    <li>Confirm the PC was idle: close games, streams, downloads, and wait for Windows Update or antivirus scans to finish.</li>");
+        if (roots.Count > 0)
+        {
+            sb.AppendLine("    <li><strong>Fix First (Root Causes)</strong><ul>");
+            foreach (var f in roots)
+                sb.AppendLine($"      <li><a href=\"#finding-{E(f.Id)}\">{E(f.Id)}</a> — {E(f.Title)}</li>");
+            sb.AppendLine("    </ul></li>");
+        }
+        if (symptoms.Count > 0)
+        {
+            sb.AppendLine("    <li><strong>Re-check After Restart (Likely Symptoms)</strong><ul>");
+            foreach (var f in symptoms)
+                sb.AppendLine($"      <li><a href=\"#finding-{E(f.Id)}\">{E(f.Id)}</a> — {E(f.Title)}</li>");
+            sb.AppendLine("    </ul></li>");
+        }
+        sb.AppendLine("    <li>Apply one root-cause fix at a time. Save your work, then use Start -&gt; Power -&gt; Restart. Shut Down can skip a full reset because of Windows Fast Startup.</li>");
+        sb.AppendLine("    <li>Wait about two minutes at idle, run the audit again, then compare snapshots with the commands below.</li>");
+        sb.AppendLine("  </ol>");
+        sb.AppendLine("  <div class=\"remediation\"><h4 class=\"rem-title\">Verify After a Fix</h4>");
+        AppendCopyRow(sb, "winperf-audit audit");
+        AppendCopyRow(sb, "winperf-audit diff before.json after.json");
+        sb.AppendLine("  </div>");
+        sb.AppendLine("</div>");
+    }
+
+    private static void AppendCopyRow(StringBuilder sb, string command) =>
+        sb.AppendLine($"    <div class=\"cmd-row\"><code>{E(command)}</code><button class=\"copy\" aria-label=\"Copy {E(command)}\" onclick=\"copyText(this)\">Copy</button></div>");
+
     private static void RenderProcessTable(StringBuilder sb, string title, IReadOnlyList<ProcessSample> procs)
     {
         sb.AppendLine($"<div class=\"card\"><h3>{E(title)}</h3>");
@@ -326,8 +393,19 @@ h3 { margin:0 0 10px; font-size:16px; }
 .badge.low { background:#0c4a6e; color:#bae6fd; }
 .badge.info { background:#1e293b; color:#cbd5e1; }
 .evidence { margin:8px 0 12px; padding-left:18px; color:#cbd5e1; font-size:13.5px; }
+.start-here { border-left:4px solid var(--accent); }
+.start-here a { color:var(--accent); }
+.steps { margin:8px 0 12px; padding-left:20px; color:var(--text); }
+.steps li { margin:6px 0; }
+.root-callout { background:#1e293b; border:1px solid var(--border); border-radius:8px; padding:10px 12px; color:#fde68a; }
 .remediation { background:#0a0f1d; border:1px solid var(--border); border-radius:8px; padding:12px; }
-.rem-title { font-size:12px; font-weight:700; color:var(--ok); margin-bottom:6px; text-transform:uppercase; }
+.rem-title { font-size:12px; font-weight:700; color:var(--ok); margin:10px 0 6px; text-transform:uppercase; }
+h4.rem-title { font-size:12px; }
+.rem-title:first-child { margin-top:0; }
+.pill { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:999px; background:#1e293b; color:#fde68a; font-size:11px; font-weight:700; text-transform:none; }
+.pills { margin-top:8px; }
+.footer-note { margin-top:18px; color:var(--muted); font-size:13px; }
+.footer-note a { color:var(--accent); }
 .cmd-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; }
 .cmd-row code { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; color:#e2e8f0; word-break:break-all; }
 .copy { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 10px; cursor:pointer; font-size:12px; flex-shrink:0; }
@@ -347,6 +425,7 @@ code { font-family:ui-monospace,Consolas,monospace; }
     private static void AppendFoot(StringBuilder sb)
     {
         sb.AppendLine("""
+<p class="footer-note">This report is self-contained. For a longer walkthrough of each finding ID, see the <a href="https://github.com/nefarius/WinPerfAudit/blob/master/docs/TROUBLESHOOTING.md">WinPerfAudit troubleshooting guide</a>.</p>
 </div><script>
 function showTab(id, btn){
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));

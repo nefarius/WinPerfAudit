@@ -4,7 +4,7 @@ namespace WinPerfAudit.Core.Reporting;
 
 public static class ConsoleRenderer
 {
-    public static void RenderAudit(AuditSnapshot s, TextWriter output, bool useColor = true)
+    public static void RenderAudit(AuditSnapshot s, TextWriter output, bool useColor = true, bool htmlReportAvailable = true)
     {
         string C(string code, string text)
         {
@@ -58,11 +58,23 @@ public static class ConsoleRenderer
                 int hiddenEvidence = f.Evidence.Count - maxEvidence;
                 if (hiddenEvidence > 0)
                     output.WriteLine($"               • ... (+{hiddenEvidence} more in HTML/JSON)");
+                if (f.RelatedRootCauseIds.Count > 0)
+                    output.WriteLine($"               {C("33", "Fix first:")} {L(string.Join(", ", f.RelatedRootCauseIds))}");
+
+                string tags = FormatRequirementTags(f);
+                if (f.RemediationSteps.Count > 0)
+                    output.WriteLine($"               {C("32", "Next:")} {L(f.RemediationSteps[0])}{tags}");
+                else if (tags.Length > 0)
+                    output.WriteLine($"               {tags.Trim()}");
+
                 if (f.RemediationCommands.Count > 0)
-                {
-                    output.WriteLine($"               {C("32", "Fix:")} {L(f.RemediationCommands[0])}");
-                }
+                    output.WriteLine($"               {C("32", "Cmd:")} {L(f.RemediationCommands[0])}");
             }
+
+            output.WriteLine();
+            output.WriteLine(htmlReportAvailable
+                ? "Open the HTML report saved with this run for full step-by-step instructions. After a fix, Restart if asked, re-run audit, then compare with: winperf-audit diff before.json after.json"
+                : "HTML output was skipped. After a fix, Restart if asked, re-run audit, then compare with: winperf-audit diff before.json after.json");
         }
 
         if (s.CollectionWarnings.Count > 0)
@@ -72,6 +84,16 @@ public static class ConsoleRenderer
             foreach (var w in s.CollectionWarnings)
                 output.WriteLine($"  ! {L(w)}");
         }
+    }
+
+    private static string FormatRequirementTags(AuditFinding f)
+    {
+        var tags = new List<string>();
+        if (f.RequiresAdmin)
+            tags.Add("[Admin]");
+        if (f.RequiresReboot)
+            tags.Add("[Restart required]");
+        return tags.Count == 0 ? "" : " " + string.Join(" ", tags);
     }
 
     public static void RenderDiff(SnapshotDiff diff, TextWriter output, bool useColor = true)
