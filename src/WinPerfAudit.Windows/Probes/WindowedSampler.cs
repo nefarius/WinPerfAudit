@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
-using WinPerfAudit.Native;
+using WinPerfAudit.Windows.Native;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 internal static class WindowedSampler
 {
@@ -33,9 +33,12 @@ internal static class WindowedSampler
 
     public static (PerfCountersData Perf, EtwAuditData Etw, ProcessAuditData Procs) Collect(
         int durationSeconds,
-        List<string> warnings)
+        List<string> warnings,
+        CancellationToken cancellationToken = default,
+        Action<int>? onSampleTick = null)
     {
         durationSeconds = Math.Clamp(durationSeconds, 2, 60);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Open PDH query & add all English counters
         var pdhCounters = new Dictionary<string, (IntPtr Handle, List<double> Values)>();
@@ -74,47 +77,63 @@ internal static class WindowedSampler
             warnings.Add("PdhOpenQueryW failed; performance counters will be empty.");
         }
 
-        // Capture t0 snapshots
-        int selfPid = Environment.ProcessId;
-        var excludedObservers = ProcessObserverFilter.ResolveExcludedObservers(selfPid, QueryProcessAncestryNode);
-        var sw = Stopwatch.StartNew();
-        var etwStart = QueryAllEtwSessions(warnings, out bool etwStartOk);
-        var procStart = CaptureProcesses();
-
-        int steps = durationSeconds * 2; // 500ms interval
-        for (int i = 0; i < steps; i++)
+        try
         {
-            Thread.Sleep(500);
-            if (!pdhOk)
-                continue;
+            // Capture t0 snapshots
+            int selfPid = Environment.ProcessId;
+            var excludedObservers = ProcessObserverFilter.ResolveExcludedObservers(selfPid, QueryProcessAncestryNode);
+            var sw = Stopwatch.StartNew();
+            var etwStart = QueryAllEtwSessions(warnings, out bool etwStartOk);
+            var procStart = CaptureProcesses();
 
-            if (Pdh.PdhCollectQueryData(hQuery) == Pdh.ERROR_SUCCESS)
+            int steps = durationSeconds * 2; // 500ms interval
+            int lastReportedSecond = durationSeconds;
+            onSampleTick?.Invoke(durationSeconds);
+            for (int i = 0; i < steps; i++)
             {
-                foreach (var kv in pdhCounters)
+                if (cancellationToken.WaitHandle.WaitOne(500))
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                int remaining = Math.Max(0, durationSeconds - (int)Math.Floor(sw.Elapsed.TotalSeconds));
+                if (remaining != lastReportedSecond)
                 {
-                    if (Pdh.PdhGetFormattedCounterValue(kv.Value.Handle, Pdh.PDH_FMT_DOUBLE, out _, out var val) == Pdh.ERROR_SUCCESS
-                        && Pdh.IsValidSample(in val))
+                    lastReportedSecond = remaining;
+                    onSampleTick?.Invoke(remaining);
+                }
+
+                if (!pdhOk)
+                    continue;
+
+                if (Pdh.PdhCollectQueryData(hQuery) == Pdh.ERROR_SUCCESS)
+                {
+                    foreach (var kv in pdhCounters)
                     {
-                        kv.Value.Values.Add(val.DoubleValue);
+                        if (Pdh.PdhGetFormattedCounterValue(kv.Value.Handle, Pdh.PDH_FMT_DOUBLE, out _, out var val) == Pdh.ERROR_SUCCESS
+                            && Pdh.IsValidSample(in val))
+                        {
+                            kv.Value.Values.Add(val.DoubleValue);
+                        }
                     }
                 }
             }
+
+            // Capture t1 snapshots
+            var etwEnd = QueryAllEtwSessions(warnings, out bool etwEndOk);
+            var procEnd = CaptureProcesses();
+            sw.Stop();
+            double elapsedSec = Math.Max(0.5, sw.Elapsed.TotalSeconds);
+
+            var perfData = BuildPerfCounters(pdhCounters);
+            var etwData = BuildEtwAudit(etwStart, etwEnd, elapsedSec, warnings, etwStartOk && etwEndOk);
+            var procData = BuildProcessAudit(procStart, procEnd, elapsedSec, selfPid, excludedObservers);
+
+            return (perfData, etwData, procData);
         }
-
-        // Capture t1 snapshots
-        var etwEnd = QueryAllEtwSessions(warnings, out bool etwEndOk);
-        var procEnd = CaptureProcesses();
-        sw.Stop();
-        double elapsedSec = Math.Max(0.5, sw.Elapsed.TotalSeconds);
-
-        if (hQuery != IntPtr.Zero)
-            Pdh.PdhCloseQuery(hQuery);
-
-        var perfData = BuildPerfCounters(pdhCounters);
-        var etwData = BuildEtwAudit(etwStart, etwEnd, elapsedSec, warnings, etwStartOk && etwEndOk);
-        var procData = BuildProcessAudit(procStart, procEnd, elapsedSec, selfPid, excludedObservers);
-
-        return (perfData, etwData, procData);
+        finally
+        {
+            if (hQuery != IntPtr.Zero)
+                Pdh.PdhCloseQuery(hQuery);
+        }
     }
 
     private static PerfCountersData BuildPerfCounters(Dictionary<string, (IntPtr Handle, List<double> Values)> map)

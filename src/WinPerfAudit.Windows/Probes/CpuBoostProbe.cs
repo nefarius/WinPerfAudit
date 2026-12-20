@@ -4,17 +4,21 @@ using System.Runtime.Versioning;
 using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
-using WinPerfAudit.Native;
+using WinPerfAudit.Windows.Native;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 [SupportedOSPlatform("windows")]
 internal static class CpuBoostProbe
 {
     private readonly record struct PinMeasureResult(bool Available, double IdleLimitPct, double LoadedPerfPct, string? Error);
 
-    public static unsafe CpuBoostAuditData Collect(bool runActiveBoostTest, List<string> warnings)
+    public static unsafe CpuBoostAuditData Collect(
+        bool runActiveBoostTest,
+        List<string> warnings,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         int event37Count = 0;
         try
         {
@@ -66,6 +70,7 @@ internal static class CpuBoostProbe
 
         for (int idx = 0; idx < classes.Count; idx++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var grp = classes[idx];
             var orderedCandidates = CpuBoostPolicy.OrderCandidatesForBoostProbe(grp);
             string label = classes.Count == 1

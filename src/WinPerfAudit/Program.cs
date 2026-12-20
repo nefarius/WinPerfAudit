@@ -1,12 +1,11 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Versioning;
-using System.Security.Principal;
 using System.Text.Json;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 using WinPerfAudit.Core.Reporting;
-using WinPerfAudit.Probes;
+using WinPerfAudit.Windows;
 
 namespace WinPerfAudit;
 
@@ -108,47 +107,20 @@ internal static class Program
             }
         }
 
-        bool isElevated = CheckElevated();
-        var warnings = new List<string>();
-        if (!isElevated)
-            warnings.Add("Running without Administrator privileges. Some ETW sessions and live Driver Verifier queries may be incomplete. Re-run in an elevated terminal for full coverage.");
-
         Console.Error.WriteLine($"[winperf-audit] Collecting system baseline & sampling for {duration}s{(verifyBoost ? " (+ active CPU boost verification)" : "")}...");
 
-        var sysInfo = SystemInfoProbe.Collect(warnings);
-        var dvInfo = DriverVerifierProbe.Collect(isElevated, warnings);
-        var memInfo = MemoryProbe.Collect(warnings);
-        var poolInfo = KernelPoolProbe.Collect(warnings);
-        var storageInfo = StorageLatencyProbe.Collect(warnings);
-        var (perfInfo, etwInfo, procInfo) = WindowedSampler.Collect(duration, warnings);
-        var boostInfo = CpuBoostProbe.Collect(verifyBoost, warnings);
-
-        var rawSnapshot = new AuditSnapshot
+        var evaluated = WindowsAuditRunner.Run(new AuditRunOptions
         {
-            ToolVersion = ToolVersion,
-            CapturedUtc = DateTimeOffset.UtcNow,
-            SampleDurationSeconds = duration,
-            IsElevated = isElevated,
-            CollectionWarnings = warnings,
-            System = sysInfo,
-            DriverVerifier = dvInfo,
-            Memory = memInfo,
-            PerfCounters = perfInfo,
-            Etw = etwInfo,
-            Processes = procInfo,
-            KernelPool = poolInfo,
-            Storage = storageInfo,
-            CpuBoost = boostInfo
-        };
+            DurationSeconds = duration,
+            VerifyBoost = verifyBoost,
+            ToolVersion = ToolVersion
+        });
 
-        var evaluated = RuleEngine.Evaluate(rawSnapshot);
-
-        string stamp = $"{LimitDefaultFilenameHostToken(SanitizeFileToken(sysInfo.MachineName))}_{evaluated.CapturedUtc:yyyyMMdd_HHmmssfff}_{Environment.ProcessId}";
-        jsonPath ??= $"winperf-audit_{stamp}.json";
+        jsonPath ??= AuditFileNaming.DefaultJsonFileName(evaluated.System.MachineName, evaluated.CapturedUtc, Environment.ProcessId);
         if (!skipHtml && htmlPath is null)
-            htmlPath = $"winperf-audit_{stamp}.html";
+            htmlPath = AuditFileNaming.DefaultHtmlFileName(evaluated.System.MachineName, evaluated.CapturedUtc, Environment.ProcessId);
 
-        if (!skipHtml && htmlPath is not null && SamePath(jsonPath, htmlPath))
+        if (!skipHtml && htmlPath is not null && AuditFileIo.SamePath(jsonPath, htmlPath))
         {
             Console.Error.WriteLine("JSON and HTML output paths must be distinct.");
             return 64;
@@ -159,13 +131,13 @@ internal static class Program
             ConsoleRenderer.RenderAudit(evaluated, Console.Out, useColor: ansi.UseColor, htmlReportAvailable: htmlRequested);
 
         var json = JsonSerializer.Serialize(evaluated, AuditJsonContext.Default.AuditSnapshot);
-        WriteAllTextAtomic(jsonPath, json);
+        AuditFileIo.WriteAllTextAtomic(jsonPath, json);
 
         string? writtenHtmlPath = null;
         if (htmlRequested)
         {
             var html = HtmlReportGenerator.GenerateAuditHtml(evaluated);
-            WriteAllTextAtomic(htmlPath!, html);
+            AuditFileIo.WriteAllTextAtomic(htmlPath!, html);
             writtenHtmlPath = htmlPath;
         }
 
@@ -184,7 +156,7 @@ internal static class Program
             : evaluated.Findings.Any(f => f.Severity == Severity.High) ? 1
             : 0;
 
-        if (exit < 1 && RuleEngine.IsMem001EvaluationIncomplete(memInfo))
+        if (exit < 1 && RuleEngine.IsMem001EvaluationIncomplete(evaluated.Memory))
         {
             Console.Error.WriteLine(
                 "Pagefile state is inconclusive: registry shows no paging files but live commit metrics were unavailable; audit exit code elevated.");
@@ -238,17 +210,17 @@ internal static class Program
             JsonSerializer.Deserialize(File.ReadAllText(positional[1]), AuditJsonContext.Default.AuditSnapshot)
             ?? throw new InvalidOperationException($"Failed to parse {positional[1]}"));
 
-        if (jsonPath is not null && (SamePath(jsonPath, positional[0]) || SamePath(jsonPath, positional[1])))
+        if (jsonPath is not null && (AuditFileIo.SamePath(jsonPath, positional[0]) || AuditFileIo.SamePath(jsonPath, positional[1])))
         {
             Console.Error.WriteLine("Diff JSON output path must not replace an input snapshot.");
             return 64;
         }
-        if (htmlPath is not null && (SamePath(htmlPath, positional[0]) || SamePath(htmlPath, positional[1])))
+        if (htmlPath is not null && (AuditFileIo.SamePath(htmlPath, positional[0]) || AuditFileIo.SamePath(htmlPath, positional[1])))
         {
             Console.Error.WriteLine("Diff HTML output path must not replace an input snapshot.");
             return 64;
         }
-        if (jsonPath is not null && htmlPath is not null && SamePath(jsonPath, htmlPath))
+        if (jsonPath is not null && htmlPath is not null && AuditFileIo.SamePath(jsonPath, htmlPath))
         {
             Console.Error.WriteLine("JSON and HTML output paths must be distinct.");
             return 64;
@@ -259,9 +231,9 @@ internal static class Program
             ConsoleRenderer.RenderDiff(diff, Console.Out, useColor: ansi.UseColor);
 
         if (jsonPath is not null)
-            WriteAllTextAtomic(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
+            AuditFileIo.WriteAllTextAtomic(jsonPath, JsonSerializer.Serialize(diff, AuditJsonContext.Default.SnapshotDiff));
         if (htmlPath is not null)
-            WriteAllTextAtomic(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
+            AuditFileIo.WriteAllTextAtomic(htmlPath, HtmlReportGenerator.GenerateDiffHtml(diff));
 
         using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
         {
@@ -316,7 +288,7 @@ internal static class Program
                 openHtml = true;
         }
 
-        if (SamePath(htmlOut, input))
+        if (AuditFileIo.SamePath(htmlOut, input))
         {
             Console.Error.WriteLine("HTML output path must not replace the input snapshot.");
             return 64;
@@ -327,7 +299,7 @@ internal static class Program
         var warnings = snap.CollectionWarnings.ToList();
         warnings.Add($"Rendered from an imported snapshot of '{snap.System.MachineName}'. Confirm remediation targets that host before running commands.");
         var reEvaluated = RuleEngine.Evaluate(snap with { CollectionWarnings = warnings });
-        WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
+        AuditFileIo.WriteAllTextAtomic(htmlOut, HtmlReportGenerator.GenerateAuditHtml(reEvaluated));
         using (var ansi = ConsoleAnsiScope.Acquire(noColorFlag))
         {
             bool useHyperlinks = ConsoleHyperlink.ShouldUseHyperlinksFromEnvironment(ansi.UseColor);
@@ -362,73 +334,6 @@ internal static class Program
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or PlatformNotSupportedException or IOException)
         {
             Console.Error.WriteLine($"Could not open the HTML report in the default browser: {ex.Message}");
-        }
-    }
-
-    private static string SanitizeFileToken(string value)
-    {
-        char[] invalid = Path.GetInvalidFileNameChars();
-        var chars = value.Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray();
-        string sanitized = new string(chars).Trim().TrimEnd('.');
-        return string.IsNullOrWhiteSpace(sanitized) ? "host" : sanitized;
-    }
-
-    /// <summary>
-    /// Caps the hostname fragment in default output names so atomic write temp paths stay within the 255-character limit.
-    /// </summary>
-    internal static string LimitDefaultFilenameHostToken(string sanitizedHostToken)
-    {
-        const int maxComponent = 255;
-        const int guidSuffixLen = 1 + 32 + 4; // .{N}.tmp
-        const string prefix = "winperf-audit_";
-        const int timestampLen = 18; // yyyyMMdd_HHmmssfff
-        const int jsonSuffixLen = 5; // .json
-        int pidLen = Environment.ProcessId.ToString().Length;
-        int fixedLen = prefix.Length + 1 + timestampLen + 1 + pidLen + jsonSuffixLen + guidSuffixLen;
-        int maxToken = maxComponent - fixedLen;
-        if (maxToken < 1)
-            maxToken = 1;
-        if (sanitizedHostToken.Length <= maxToken)
-            return sanitizedHostToken;
-        return sanitizedHostToken[..maxToken].TrimEnd('.');
-    }
-
-    private static bool SamePath(string left, string right)
-    {
-        try
-        {
-            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    private static void WriteAllTextAtomic(string path, string contents)
-    {
-        string full = Path.GetFullPath(path);
-        string? directory = Path.GetDirectoryName(full);
-        if (!string.IsNullOrEmpty(directory))
-            Directory.CreateDirectory(directory);
-
-        string temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        File.WriteAllText(temp, contents);
-        File.Move(temp, full, overwrite: true);
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static bool CheckElevated()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var principal = new WindowsPrincipal(identity);
-            return principal.IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch
-        {
-            return false;
         }
     }
 

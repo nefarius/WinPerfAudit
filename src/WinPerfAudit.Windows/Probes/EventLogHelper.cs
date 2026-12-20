@@ -1,9 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Xml.Linq;
-using WinPerfAudit.Native;
+using WinPerfAudit.Windows.Native;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 [SupportedOSPlatform("windows")]
 internal static class EventLogHelper

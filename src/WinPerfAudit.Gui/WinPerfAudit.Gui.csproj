@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AssemblyName>WinPerfAudit-GUI</AssemblyName>
+    <RootNamespace>WinPerfAudit.Gui</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <RollForward>Major</RollForward>
+    <IsPackable>false</IsPackable>
+    <Title>WinPerfAudit</Title>
+    <Product>WinPerfAudit</Product>
+    <Description>Click-and-run Windows performance and idle-overhead audit GUI.</Description>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinPerfAudit.Core\WinPerfAudit.Core.csproj" />
+    <ProjectReference Include="..\WinPerfAudit.Windows\WinPerfAudit.Windows.csproj" />
+  </ItemGroup>
+</Project>

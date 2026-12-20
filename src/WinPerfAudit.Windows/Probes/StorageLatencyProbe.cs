@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using WinPerfAudit.Core.Models;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 internal static class StorageLatencyProbe
 {

@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/WinPerfAudit.Core/WinPerfAudit.Core.csproj" />
+    <Project Path="src/WinPerfAudit.Windows/WinPerfAudit.Windows.csproj" />
+    <Project Path="src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj" />
     <Project Path="src/WinPerfAudit/WinPerfAudit.csproj" />
   </Folder>
   <Folder Name="/tests/">

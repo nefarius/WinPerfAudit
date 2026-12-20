@@ -76,7 +76,7 @@ jobs:
       - name: Vulnerability scan
         run: |
           set -euo pipefail
-          dotnet list WinPerfAudit.slnx package --vulnerable --include-transitive 2>&1 | tee vuln.txt
+          dotnet list src/WinPerfAudit/WinPerfAudit.csproj package --vulnerable --include-transitive 2>&1 | tee vuln.txt
           if grep -q "has the following vulnerable packages" vuln.txt; then
             exit 1
           fi
@@ -210,10 +210,29 @@ jobs:
           dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r ${{ matrix.rid }} -p:PublishAot=true @versionArgs -o artifacts/${{ matrix.rid }}
           Copy-Item "artifacts/${{ matrix.rid }}/winperf-audit.exe" "artifacts/winperf-audit-${{ matrix.rid }}.exe"
 
+      - name: Publish self-contained GUI (${{ matrix.rid }})
+        shell: pwsh
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
+          USE_EXPLICIT_VERSION: ${{ steps.ver.outputs.use_explicit_version }}
+        run: |
+          $versionArgs = @("-p:MinVerVersionOverride=$env:PACKAGE_VERSION")
+          if ($env:USE_EXPLICIT_VERSION -eq 'true') {
+            $versionArgs = @(
+              '-p:MinVerSkip=true'
+              "-p:Version=$env:PACKAGE_VERSION"
+              "-p:PackageVersion=$env:PACKAGE_VERSION"
+            )
+          }
+          dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true @versionArgs -o artifacts/gui-${{ matrix.rid }}
+          Copy-Item "artifacts/gui-${{ matrix.rid }}/WinPerfAudit-GUI.exe" "artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: winperf-audit-${{ matrix.rid }}
-          path: artifacts/winperf-audit-${{ matrix.rid }}.exe
+          path: |
+            artifacts/winperf-audit-${{ matrix.rid }}.exe
+            artifacts/WinPerfAudit-GUI-${{ matrix.rid }}.exe
 
   publish-nuget:
     needs: [ test-and-pack, publish-windows ]

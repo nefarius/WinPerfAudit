@@ -6,7 +6,7 @@ using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 
-namespace WinPerfAudit.Probes;
+namespace WinPerfAudit.Windows.Probes;
 
 [SupportedOSPlatform("windows")]
 internal static partial class DriverVerifierProbe

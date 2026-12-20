@@ -19,7 +19,7 @@ Deterministic, zero-LLM Windows performance and idle-overhead triage CLI (`winpe
 
 `winperf-audit` runs a short read-only audit, scores system health, and flags concrete root causes with plain-English steps and optional copy-pasteable commands. Each run writes a portable JSON snapshot and a self-contained HTML report. `diff` compares two snapshots (before a change and after it). `render` rebuilds the HTML report from a saved snapshot. Beginner fix steps for every finding ID are in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 
-The packaged tool is [`Nefarius.Utilities.WinPerfAudit`](https://www.nuget.org/packages/Nefarius.Utilities.WinPerfAudit/). GitHub Releases also ship standalone NativeAOT executables that do not need a .NET runtime.
+The packaged tool is [`Nefarius.Utilities.WinPerfAudit`](https://www.nuget.org/packages/Nefarius.Utilities.WinPerfAudit/). GitHub Releases also ship standalone NativeAOT CLI executables and a click-and-run WPF GUI for less technical users. Neither download needs a separate .NET runtime install.
 
 ## Features
 
@@ -45,14 +45,22 @@ The packaged tool is [`Nefarius.Utilities.WinPerfAudit`](https://www.nuget.org/p
 | Component | Supported |
 | --- | --- |
 | `audit` | Windows 10 and Windows 11, x64 and ARM64 |
-| Standalone executable | NativeAOT `winperf-audit-win-x64.exe` and `winperf-audit-win-arm64.exe` from [GitHub Releases](https://github.com/nefarius/WinPerfAudit/releases). No .NET runtime required |
+| Click-and-run GUI | Self-contained `WinPerfAudit-GUI-win-x64.exe` and `WinPerfAudit-GUI-win-arm64.exe` from [GitHub Releases](https://github.com/nefarius/WinPerfAudit/releases). Requests Administrator on launch. No .NET runtime required |
+| Standalone CLI executable | NativeAOT `winperf-audit-win-x64.exe` and `winperf-audit-win-arm64.exe` from [GitHub Releases](https://github.com/nefarius/WinPerfAudit/releases). No .NET runtime required |
 | .NET global tool / `dnx` | .NET 10 SDK or runtime. `RollForward` is `Major`, so a newer major runtime hosts the tool as well |
 | `diff` and `render` | Windows, Linux, and macOS, on the same runtime as the tool |
 | Build and test | .NET SDK 10, minimum `10.0.100` per [`global.json`](global.json) (`rollForward: latestFeature`) |
 | NativeAOT publish | Windows, with the MSVC C++ build tools (Desktop development with C++ / VS Build Tools) |
+| GUI publish | Windows, self-contained single-file `win-x64` and `win-arm64` |
 | Git | 2.40+ recommended. Release tags use the `v` prefix (`v1.2.3`) for [MinVer](https://github.com/adamralph/minver) |
 
 ## Installation
+
+### Click-and-run GUI
+
+Download `WinPerfAudit-GUI-win-x64.exe` or `WinPerfAudit-GUI-win-arm64.exe` from [GitHub Releases](https://github.com/nefarius/WinPerfAudit/releases). Double-click the file, approve the Administrator prompt, and wait for the idle audit to finish. The GUI stays read-only: it shows findings, plain-English steps, and copyable commands, then can open or save the HTML report and JSON snapshot. Use **Compare Snapshots** to pick before/after JSON files.
+
+Keep the PC idle during the short settle and sampling countdown. The GUI uses the same collectors and scoring as `winperf-audit audit`.
 
 ### Standalone NativeAOT executable
 
@@ -148,7 +156,8 @@ Prerequisites:
 
 - [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0), minimum **10.0.100**, as pinned in [`global.json`](global.json) with `rollForward: latestFeature`.
 - Git, so [MinVer](https://github.com/adamralph/minver) can read `v*` tags (`fetch-depth: 0` in CI).
-- For NativeAOT executables: Windows plus the MSVC C++ build tools.
+- For NativeAOT CLI executables: Windows plus the MSVC C++ build tools.
+- For the WPF GUI: Windows.
 
 ```bash
 dotnet test WinPerfAudit.slnx -c Release
@@ -158,11 +167,14 @@ dotnet pack src/WinPerfAudit/WinPerfAudit.csproj -c Release -o artifacts/nupkg
 # Windows only
 dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/win-x64
 dotnet publish src/WinPerfAudit/WinPerfAudit.csproj -c Release -r win-arm64 -p:PublishAot=true -o artifacts/win-arm64
+
+dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/gui-win-x64
+dotnet publish src/WinPerfAudit.Gui/WinPerfAudit.Gui.csproj -c Release -r win-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/gui-win-arm64
 ```
 
-Unit tests cover the rule engine, snapshot diff, and HTML rendering in `WinPerfAudit.Core`. They run on Linux, macOS, and Windows. Live probes stay in the Windows executable.
+Unit tests cover the rule engine, snapshot diff, presentation helpers, and HTML rendering in `WinPerfAudit.Core`. They run on Linux, macOS, and Windows. Live probes stay in `WinPerfAudit.Windows` and run on Windows only. The WPF GUI builds on Windows.
 
-A `v*` tag runs [`.github/workflows/publish-to-nuget.yml`](.github/workflows/publish-to-nuget.yml): tests, NuGet push of the tool package and symbol package, NativeAOT `win-x64` and `win-arm64` executables, and a GitHub Release with `SHA256SUMS.txt`.
+A `v*` tag runs [`.github/workflows/publish-to-nuget.yml`](.github/workflows/publish-to-nuget.yml): tests, NuGet push of the tool package and symbol package, NativeAOT CLI executables, self-contained GUI executables, and a GitHub Release with `SHA256SUMS.txt`.
 
 ## Support policy
 

@@ -1,0 +1,284 @@
+<Window x:Class="WinPerfAudit.Gui.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:gui="clr-namespace:WinPerfAudit.Gui"
+        Title="WinPerfAudit"
+        Icon="pack://application:,,,/app.ico"
+        Width="980" Height="760" MinWidth="760" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WindowBackground}"
+        Foreground="{StaticResource PrimaryText}"
+        FontFamily="Segoe UI" FontSize="14"
+        Loaded="MainWindow_OnLoaded"
+        PreviewKeyDown="MainWindow_OnPreviewKeyDown">
+  <Window.Resources>
+    <gui:ToneToBrushConverter x:Key="ToneToBrush"/>
+    <gui:CountToVisibilityConverter x:Key="CountToVisibility"/>
+    <gui:BoolToVisibilityConverter x:Key="BoolToVisibility"/>
+    <BooleanToVisibilityConverter x:Key="BoolVis"/>
+
+    <DataTemplate x:Key="KpiTemplate">
+      <Border Background="{StaticResource CardSurface}" CornerRadius="8" Padding="12" Margin="0,0,8,8" MinWidth="140">
+        <StackPanel>
+          <TextBlock Text="{Binding Title}" Foreground="{StaticResource MutedText}" FontSize="12"/>
+          <TextBlock Text="{Binding Value}" FontSize="18" FontWeight="SemiBold" Margin="0,4,0,2"
+                     Foreground="{Binding Tone, Converter={StaticResource ToneToBrush}}"/>
+          <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="FindingTemplate">
+      <Border Background="{StaticResource CardSurface}" CornerRadius="10" Padding="14" Margin="0,0,0,8"
+              BorderBrush="{StaticResource Divider}" BorderThickness="1">
+        <Expander IsExpanded="False" Foreground="{StaticResource PrimaryText}">
+          <Expander.Header>
+            <DockPanel LastChildFill="True">
+              <Border Background="{Binding Severity, Converter={StaticResource ToneToBrush}}" CornerRadius="4" Padding="8,2" Margin="0,0,10,0">
+                <TextBlock Text="{Binding SeverityLabel}" Foreground="#0F172A" FontWeight="Bold" FontSize="11"/>
+              </Border>
+              <TextBlock Text="{Binding Id}" Foreground="{StaticResource Accent}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Expander.Header>
+          <StackPanel Margin="0,10,0,0">
+            <TextBlock Text="{Binding Category}" Foreground="{StaticResource MutedText}" FontSize="12"/>
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            <TextBlock Text="{Binding RelatedRootCauseText}" TextWrapping="Wrap" Foreground="{StaticResource Warn}" Margin="0,8,0,0"
+                       Visibility="{Binding HasRelatedRoots, Converter={StaticResource BoolToVisibility}}"/>
+            <WrapPanel Margin="0,8,0,0">
+              <Border Background="{StaticResource DetailSurface}" CornerRadius="4" Padding="8,2" Margin="0,0,8,0"
+                      Visibility="{Binding RequiresAdmin, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Admin Required" FontSize="12"/>
+              </Border>
+              <Border Background="{StaticResource DetailSurface}" CornerRadius="4" Padding="8,2"
+                      Visibility="{Binding RequiresReboot, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Restart Required" FontSize="12"/>
+              </Border>
+            </WrapPanel>
+            <ItemsControl ItemsSource="{Binding Evidence}" Margin="0,8,0,0"
+                          Visibility="{Binding HasEvidence, Converter={StaticResource BoolToVisibility}}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding StringFormat=• {0}}" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" Margin="0,0,0,2"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="What to do" FontWeight="SemiBold" Margin="0,10,0,4"
+                       Visibility="{Binding HasSteps, Converter={StaticResource BoolToVisibility}}"/>
+            <ItemsControl ItemsSource="{Binding RemediationSteps}"
+                          Visibility="{Binding HasSteps, Converter={StaticResource BoolToVisibility}}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Optional commands" FontWeight="SemiBold" Margin="0,10,0,4"
+                       Visibility="{Binding HasCommands, Converter={StaticResource BoolToVisibility}}"/>
+            <ItemsControl ItemsSource="{Binding RemediationCommands}"
+                          Visibility="{Binding HasCommands, Converter={StaticResource BoolToVisibility}}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,0,0,6" LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Content="Copy" Style="{StaticResource ActionButton}" Margin="8,0,0,0"
+                            Click="CopyCommand_OnClick" Tag="{Binding}"/>
+                    <Border Background="{StaticResource DetailSurface}" CornerRadius="6" Padding="8,6">
+                      <TextBlock Text="{Binding}" FontFamily="Consolas" TextWrapping="Wrap"/>
+                    </Border>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <DockPanel Margin="22,16,22,8">
+      <StackPanel>
+        <TextBlock Text="WinPerfAudit" FontSize="26" FontWeight="SemiBold"/>
+        <TextBlock x:Name="HeaderSubtitle" Text="Click-and-run Windows idle performance audit" Foreground="{StaticResource MutedText}"/>
+      </StackPanel>
+    </DockPanel>
+
+    <TabControl x:Name="MainTabs" Grid.Row="1" Margin="16,0,16,8" Background="Transparent" BorderThickness="0"
+                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <TabItem Header="System Audit">
+        <Grid Margin="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <WrapPanel Margin="0,0,0,10">
+            <Button x:Name="RunAuditButton" Content="Run Audit" Style="{StaticResource AccentButton}" Click="RunAudit_OnClick" Margin="0,0,8,8"/>
+            <Button x:Name="CancelAuditButton" Content="Cancel" Style="{StaticResource ActionButton}" Click="CancelAudit_OnClick" Margin="0,0,8,8" IsEnabled="False"/>
+            <TextBlock Text="Duration" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{StaticResource MutedText}"/>
+            <ComboBox x:Name="DurationCombo" Width="80" Margin="0,0,8,8" SelectedIndex="0">
+              <ComboBoxItem Content="5s" Tag="5"/>
+              <ComboBoxItem Content="10s" Tag="10"/>
+              <ComboBoxItem Content="15s" Tag="15"/>
+              <ComboBoxItem Content="30s" Tag="30"/>
+            </ComboBox>
+            <CheckBox x:Name="VerifyBoostCheck" Content="Verify CPU Boost" Margin="8,0,12,8"/>
+            <Button Content="Load Snapshot" Style="{StaticResource ActionButton}" Click="LoadSnapshot_OnClick" Margin="0,0,8,8"/>
+          </WrapPanel>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <Border Background="{StaticResource CardSurface}" CornerRadius="10" Padding="16" Margin="0,0,0,10">
+                <DockPanel>
+                  <Border x:Name="ScoreBadge" Width="84" Height="84" CornerRadius="42" BorderThickness="3" BorderBrush="{StaticResource Accent}" Margin="0,0,16,0">
+                    <TextBlock x:Name="ScoreValue" Text="—" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <StackPanel>
+                    <TextBlock x:Name="StatusSummary" Text="Preparing audit…" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusDetail" Text="Keep the mouse and keyboard idle while sampling." Foreground="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="StatusMeta" Foreground="{StaticResource MutedText}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <Border x:Name="WarningsBanner" Background="{StaticResource MediumSurface}" CornerRadius="8" Padding="12" Margin="0,0,0,10" Visibility="Collapsed">
+                <ItemsControl x:Name="WarningsList"/>
+              </Border>
+
+              <ItemsControl x:Name="KpiList" ItemTemplate="{StaticResource KpiTemplate}"/>
+
+              <TextBlock x:Name="NeedsAttentionCaption" Text="NEEDS ATTENTION" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+              <ItemsControl x:Name="NeedsAttentionList" ItemTemplate="{StaticResource FindingTemplate}"/>
+
+              <TextBlock x:Name="SymptomsCaption" Text="LIKELY SYMPTOMS" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+              <ItemsControl x:Name="SymptomsList" ItemTemplate="{StaticResource FindingTemplate}"/>
+
+              <TextBlock x:Name="InformationalCaption" Text="INFORMATIONAL" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+              <ItemsControl x:Name="InformationalList" ItemTemplate="{StaticResource FindingTemplate}"/>
+
+              <Border x:Name="CleanBanner" Background="{StaticResource CardSurface}" CornerRadius="10" Padding="16" Visibility="Collapsed">
+                <TextBlock Text="No performance anomalies detected. Driver Verifier is off, memory looks healthy, and no runaway ETW sessions or busy-idle processes were observed." TextWrapping="Wrap"/>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+
+          <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button x:Name="OpenHtmlButton" Content="Open HTML Report" Style="{StaticResource ActionButton}" Click="OpenHtml_OnClick" Margin="0,0,8,0" IsEnabled="False"/>
+            <Button x:Name="SaveHtmlButton" Content="Save HTML Report" Style="{StaticResource ActionButton}" Click="SaveHtml_OnClick" Margin="0,0,8,0" IsEnabled="False"/>
+            <Button x:Name="SaveJsonButton" Content="Save Snapshot (JSON)" Style="{StaticResource ActionButton}" Click="SaveJson_OnClick" IsEnabled="False"/>
+          </WrapPanel>
+        </Grid>
+      </TabItem>
+
+      <TabItem Header="Compare Snapshots">
+        <Grid Margin="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel>
+            <WrapPanel Margin="0,0,0,8">
+              <Button Content="Choose Before JSON" Style="{StaticResource ActionButton}" Click="ChooseBefore_OnClick" Margin="0,0,8,8"/>
+              <Button Content="Use Current as Before" Style="{StaticResource ActionButton}" Click="UseCurrentAsBefore_OnClick" Margin="0,0,8,8"/>
+              <TextBlock x:Name="BeforeLabel" Text="Before: (none)" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" Margin="0,0,0,8"/>
+            </WrapPanel>
+            <WrapPanel Margin="0,0,0,8">
+              <Button Content="Choose After JSON" Style="{StaticResource ActionButton}" Click="ChooseAfter_OnClick" Margin="0,0,8,8"/>
+              <Button Content="Use Current as After" Style="{StaticResource ActionButton}" Click="UseCurrentAsAfter_OnClick" Margin="0,0,8,8"/>
+              <TextBlock x:Name="AfterLabel" Text="After: (none)" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" Margin="0,0,0,8"/>
+            </WrapPanel>
+            <WrapPanel Margin="0,0,0,10">
+              <Button x:Name="CompareButton" Content="Compare" Style="{StaticResource AccentButton}" Click="Compare_OnClick" Margin="0,0,8,0" IsEnabled="False"/>
+              <Button x:Name="OpenDiffHtmlButton" Content="Open HTML Diff Report" Style="{StaticResource ActionButton}" Click="OpenDiffHtml_OnClick" Margin="0,0,8,0" IsEnabled="False"/>
+              <Button x:Name="SaveDiffHtmlButton" Content="Save HTML Diff" Style="{StaticResource ActionButton}" Click="SaveDiffHtml_OnClick" Margin="0,0,8,0" IsEnabled="False"/>
+              <Button x:Name="SaveDiffJsonButton" Content="Save JSON Diff" Style="{StaticResource ActionButton}" Click="SaveDiffJson_OnClick" IsEnabled="False"/>
+            </WrapPanel>
+          </StackPanel>
+
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <Border Background="{StaticResource CardSurface}" CornerRadius="10" Padding="16" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock x:Name="DiffHeadline" Text="Load a before and after snapshot to compare." FontSize="18" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="DiffScoreLabel" Foreground="{StaticResource MutedText}" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="DiffWarningsBanner" Background="{StaticResource MediumSurface}" CornerRadius="8" Padding="12" Margin="0,0,0,10" Visibility="Collapsed">
+                <ItemsControl x:Name="DiffWarningsList"/>
+              </Border>
+              <TextBlock Text="KEY METRICS" Style="{StaticResource Caption}"/>
+              <ItemsControl x:Name="DiffMetricsList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Background="{StaticResource CardSurface}" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Direction}" FontWeight="SemiBold"/>
+                        <StackPanel>
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                          <TextBlock Text="{Binding Display}" Foreground="{StaticResource MutedText}" FontSize="12"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="ETW SESSION CHANGES" Style="{StaticResource Caption}"/>
+              <ItemsControl x:Name="DiffEtwList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Margin="0,0,0,4" TextWrapping="Wrap">
+                      <Run Text="{Binding SessionName, Mode=OneWay}" FontWeight="SemiBold"/>
+                      <Run Text=" · "/>
+                      <Run Text="{Binding Status, Mode=OneWay}"/>
+                      <Run Text=" · "/>
+                      <Run Text="{Binding BeforeRateKBPerSec, Mode=OneWay, StringFormat={}{0:F1} KB/s → }"/>
+                      <Run Text="{Binding AfterRateKBPerSec, Mode=OneWay, StringFormat={}{0:F1} KB/s}"/>
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="FINDING CHANGES" Style="{StaticResource Caption}"/>
+              <ItemsControl x:Name="DiffFindingsList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Background="{StaticResource CardSurface}" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Group}" Foreground="{StaticResource Accent}" FontSize="12"/>
+                        <TextBlock>
+                          <Run Text="{Binding SeverityLabel, Mode=OneWay}" FontWeight="Bold"/>
+                          <Run Text=" "/>
+                          <Run Text="{Binding Id, Mode=OneWay}"/>
+                          <Run Text=" — "/>
+                          <Run Text="{Binding Title, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Summary}" Foreground="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+    </TabControl>
+
+    <Border Grid.Row="2" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="22,8">
+      <DockPanel>
+        <TextBlock x:Name="VersionLabel" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" FontSize="12"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Style="{StaticResource LinkButton}" Content="Troubleshooting Guide" Click="OpenTroubleshooting_OnClick"/>
+          <Button Style="{StaticResource LinkButton}" Content="GitHub" Click="OpenGitHub_OnClick"/>
+          <Button Style="{StaticResource LinkButton}" Content="About" Click="About_OnClick"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>
