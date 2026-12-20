@@ -16,9 +16,9 @@
   <SolidColorBrush x:Key="HighSurface" Color="#3B2416"/>
   <SolidColorBrush x:Key="MediumSurface" Color="#3A3116"/>
   <SolidColorBrush x:Key="ScrollBarTrackHover" Color="#162032"/>
-  <SolidColorBrush x:Key="ScrollBarThumb" Color="#475569"/>
-  <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#64748B"/>
-  <SolidColorBrush x:Key="ScrollBarThumbPressed" Color="#94A3B8"/>
+  <SolidColorBrush x:Key="ScrollBarThumb" Color="#64748B"/>
+  <SolidColorBrush x:Key="ScrollBarThumbHover" Color="#94A3B8"/>
+  <SolidColorBrush x:Key="ScrollBarThumbPressed" Color="#CBD5E1"/>
 
   <Style x:Key="Caption" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{StaticResource MutedText}"/>
@@ -242,6 +242,7 @@
 
   <Style TargetType="ScrollViewer">
     <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Once"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ScrollViewer">
@@ -254,11 +255,13 @@
               <RowDefinition Height="*"/>
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <ScrollContentPresenter Grid.Row="0"
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                    Grid.Row="0"
                                     Grid.Column="0"
                                     Margin="{TemplateBinding Padding}"
                                     Content="{TemplateBinding Content}"
                                     ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"
                                     CanContentScroll="{TemplateBinding CanContentScroll}"
                                     CanHorizontallyScroll="False"
                                     CanVerticallyScroll="False"/>
@@ -365,7 +368,7 @@
                     Height="18"
                     CornerRadius="4"
                     Background="{StaticResource ButtonSurface}"
-                    BorderBrush="{StaticResource Divider}"
+                    BorderBrush="{StaticResource MutedText}"
                     BorderThickness="1"
                     VerticalAlignment="Center">
               <Grid>
@@ -392,7 +395,10 @@
                               Margin="8,0,0,0"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Left"
-                              RecognizesAccessKey="True"/>
+                              RecognizesAccessKey="True"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              ContentTemplateSelector="{TemplateBinding ContentTemplateSelector}"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
