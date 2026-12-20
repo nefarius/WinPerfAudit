@@ -122,8 +122,9 @@
           <WrapPanel Margin="0,0,0,10">
             <Button x:Name="RunAuditButton" Content="Run Audit" Style="{StaticResource AccentButton}" Click="RunAudit_OnClick" Margin="0,0,8,8"/>
             <Button x:Name="CancelAuditButton" Content="Cancel" Style="{StaticResource ActionButton}" Click="CancelAudit_OnClick" Margin="0,0,8,8" IsEnabled="False"/>
-            <TextBlock Text="Duration" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{StaticResource MutedText}"/>
-            <ComboBox x:Name="DurationCombo" Width="80" Margin="0,0,8,8" SelectedIndex="0">
+            <TextBlock x:Name="DurationLabel" Text="Duration" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{StaticResource MutedText}"/>
+            <ComboBox x:Name="DurationCombo" Width="80" Margin="0,0,8,8" SelectedIndex="0"
+                      AutomationProperties.LabeledBy="{Binding ElementName=DurationLabel}">
               <ComboBoxItem Content="5s" Tag="5"/>
               <ComboBoxItem Content="10s" Tag="10"/>
               <ComboBoxItem Content="15s" Tag="15"/>
