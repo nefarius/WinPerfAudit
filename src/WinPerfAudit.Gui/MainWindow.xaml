@@ -9,7 +9,7 @@
         Background="{StaticResource WindowBackground}"
         Foreground="{StaticResource PrimaryText}"
         FontFamily="Segoe UI" FontSize="14"
-        Loaded="MainWindow_OnLoaded"
+        ContentRendered="MainWindow_OnContentRendered"
         PreviewKeyDown="MainWindow_OnPreviewKeyDown">
   <Window.Resources>
     <gui:ToneToBrushConverter x:Key="ToneToBrush"/>

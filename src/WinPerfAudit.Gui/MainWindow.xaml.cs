@@ -69,7 +69,7 @@ public partial class MainWindow : Window
         KpiList.ItemsPanel = CreateWrapPanelTemplate();
     }
 
-    private async void MainWindow_OnLoaded(object sender, RoutedEventArgs e)
+    private async void MainWindow_OnContentRendered(object? sender, EventArgs e)
     {
         if (_startupAuditStarted)
             return;
@@ -134,12 +134,6 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (UpdateChecker.IsNetworkAvailable())
-            {
-                StatusSummary.Text = "Checking for updates…";
-                StatusDetail.Text = "The idle audit starts as soon as this check finishes.";
-            }
-
             ReleaseUpdateInfo? update = await UpdateChecker.CheckForUpdateAsync(_toolVersion, cancellationToken);
             if (_windowClosed || update is null)
                 return;
