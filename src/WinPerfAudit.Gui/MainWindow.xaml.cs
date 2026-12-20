@@ -336,15 +336,8 @@ public partial class MainWindow : Window
 
     private void OpenGitHub_OnClick(object sender, RoutedEventArgs e) => OpenPath(GitHubUrl);
 
-    private void About_OnClick(object sender, RoutedEventArgs e)
-    {
-        MessageBox.Show(
-            this,
-            $"WinPerfAudit {_toolVersion}\n\nDeterministic, read-only Windows performance and idle-overhead triage.\nThe GUI never changes Windows settings. Copy the suggested commands and run them yourself.\n\nhttps://github.com/nefarius/WinPerfAudit",
-            "About WinPerfAudit",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
-    }
+    private void About_OnClick(object sender, RoutedEventArgs e) =>
+        AboutDialog.Show(this, _toolVersion, GitHubUrl, OpenPath);
 
     private void ApplySnapshot(AuditSnapshot snapshot, bool imported)
     {
