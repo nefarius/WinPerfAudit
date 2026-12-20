@@ -11,6 +11,7 @@ using Microsoft.Win32;
 using WinPerfAudit.Core.Analysis;
 using WinPerfAudit.Core.Models;
 using WinPerfAudit.Core.Reporting;
+using WinPerfAudit.Core.Updates;
 using WinPerfAudit.Windows;
 
 namespace WinPerfAudit.Gui;
@@ -41,13 +42,20 @@ public partial class MainWindow : Window
     private string? _afterPath;
     private string? _currentPath;
     private CancellationTokenSource? _auditCts;
+    private CancellationTokenSource? _updateCheckCts;
+    private Task? _startupUpdateCheckTask;
+    private string? _updateReleasesUrl;
     private bool _auditRunning;
     private bool _startupAuditStarted;
+    private bool _startupUpdateCheckPending;
+    private bool _manualAuditRequested;
+    private bool _windowClosed;
 
     public MainWindow()
     {
         InitializeComponent();
         WindowTitleBarTheme.Attach(this);
+        Closed += MainWindow_OnClosed;
         VersionLabel.Text = $"WinPerfAudit {_toolVersion}";
         KpiList.ItemsSource = _kpis;
         NeedsAttentionList.ItemsSource = _needsAttention;
@@ -66,7 +74,26 @@ public partial class MainWindow : Window
         if (_startupAuditStarted)
             return;
         _startupAuditStarted = true;
+
+        await RunStartupUpdateCheckAsync();
+        if (_windowClosed || _auditRunning)
+            return;
+
         await RunAuditAsync(autoStart: true);
+    }
+
+    private void MainWindow_OnClosed(object? sender, EventArgs e)
+    {
+        _windowClosed = true;
+        try
+        {
+            _updateCheckCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _auditCts?.Cancel();
     }
 
     private void MainWindow_OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -85,9 +112,90 @@ public partial class MainWindow : Window
     private void CancelAudit_OnClick(object sender, RoutedEventArgs e) =>
         _auditCts?.Cancel();
 
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        _startupUpdateCheckPending = true;
+        _updateCheckCts = new CancellationTokenSource();
+        _startupUpdateCheckTask = CheckForUpdatesBeforeAuditAsync(_updateCheckCts.Token);
+        try
+        {
+            await _startupUpdateCheckTask;
+        }
+        finally
+        {
+            _startupUpdateCheckPending = false;
+            _updateCheckCts.Dispose();
+            _updateCheckCts = null;
+            _startupUpdateCheckTask = null;
+        }
+    }
+
+    private async Task CheckForUpdatesBeforeAuditAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (UpdateChecker.IsNetworkAvailable())
+            {
+                StatusSummary.Text = "Checking for updates…";
+                StatusDetail.Text = "The idle audit starts as soon as this check finishes.";
+            }
+
+            ReleaseUpdateInfo? update = await UpdateChecker.CheckForUpdateAsync(_toolVersion, cancellationToken);
+            if (_windowClosed || update is null)
+                return;
+
+            ShowUpdateBanner(update);
+        }
+        catch (Exception)
+        {
+            // Offline, timeout, and parse failures must never block or fail the audit.
+        }
+    }
+
+    private async Task FinishStartupUpdateCheckAsync()
+    {
+        if (!_startupUpdateCheckPending)
+            return;
+
+        try
+        {
+            _updateCheckCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        if (_startupUpdateCheckTask is not null)
+            await _startupUpdateCheckTask;
+    }
+
+    private void ShowUpdateBanner(ReleaseUpdateInfo update)
+    {
+        _updateReleasesUrl = update.ReleasesUrl;
+        UpdateBannerText.Text = $"WinPerfAudit v{update.LatestVersion} is available (current: v{update.CurrentVersion}).";
+        UpdateBanner.Visibility = Visibility.Visible;
+    }
+
+    private void OpenUpdateReleases_OnClick(object sender, RoutedEventArgs e) =>
+        OpenPath(_updateReleasesUrl ?? ReleaseUpdateChecker.DefaultReleasesUrl);
+
+    private void DismissUpdateBanner_OnClick(object sender, RoutedEventArgs e) =>
+        UpdateBanner.Visibility = Visibility.Collapsed;
+
     private async Task RunAuditAsync(bool autoStart)
     {
         if (_auditRunning)
+            return;
+
+        if (!autoStart)
+            _manualAuditRequested = true;
+        else if (_manualAuditRequested)
+            return;
+
+        await FinishStartupUpdateCheckAsync();
+        if (_windowClosed || _auditRunning)
+            return;
+        if (autoStart && _manualAuditRequested)
             return;
 
         _auditRunning = true;
